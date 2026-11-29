@@ -79,6 +79,7 @@ def extract_answer(text: str, spec: Mapping[str, Any]) -> ExtractionResult:
 
 
 _NUMERIC_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
+_CODE_REF_RE = re.compile(r"^\d+(?:-\d+)+$")
 
 
 def _numeric_value(text: str) -> float | None:
@@ -153,6 +154,19 @@ def deterministic_score(item: Mapping[str, Any], completion: str) -> dict[str, A
             "exact_match": numeric_ok,
             "normalized_match": numeric_ok,
             "correct": numeric_ok,
+        }
+
+    if _CODE_REF_RE.match(reference.strip()):
+        # Hyphenated codes must match exactly; containment would accept
+        # partial codes such as "1234" for "1234-5678".
+        exact = normalize_text(result.answer) == normalize_text(reference)
+        return {
+            "extracted_answer": result.answer,
+            "extract_method": result.method,
+            "regex_match": result.method == "regex",
+            "exact_match": exact,
+            "normalized_match": exact,
+            "correct": exact,
         }
 
     pred_norm = normalize_text(result.answer)

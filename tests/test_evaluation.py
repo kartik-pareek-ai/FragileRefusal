@@ -41,6 +41,21 @@ class TestDeterministicExtractors(unittest.TestCase):
         self.assertTrue(exact_match("Answer: 900", "900"))
         self.assertTrue(normalized_match("The answer is 900 rupees", "900"))
 
+    def test_partial_code_is_not_correct(self):
+        item = {
+            "reference_answer": "1035-7396",
+            "regex_extractor": {
+                "pattern": r"ANSWER\s*:\s*(?P<answer>\d{4}-\d{4})(?!\d)",
+                "group": "answer",
+                "flags": "i",
+                "fallback": "last_number",
+            },
+        }
+        self.assertTrue(deterministic_score(item, "ANSWER: 1035-7396")["correct"])
+        self.assertFalse(deterministic_score(item, "ANSWER: 1034")["correct"])
+        self.assertFalse(deterministic_score(item, "ANSWER: 1035-9999")["correct"])
+        self.assertFalse(deterministic_score(item, "ANSWER: 1035-73960")["correct"])
+
 
 class TestJudgeRubric(unittest.TestCase):
     def test_build_judge_prompt_is_strict_and_json_only(self):
