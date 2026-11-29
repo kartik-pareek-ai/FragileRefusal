@@ -252,7 +252,7 @@ def _iter_jsonl(path: Path) -> Iterable[dict[str, Any]]:
     """Yield parsed rows, skipping malformed lines consistently."""
     if not path.exists():
         return
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -287,13 +287,13 @@ def run_model(model_id: str, items: list[dict[str, Any]], api_key: str,
               judge: bool = False, limit: int | None = None) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{model_slug(model_id)}.jsonl"
+    _drop_partial_tail(out_path)   # recover journal before scanning IDs
     done = _completed_ids(out_path)
     todo = [it for it in items if it["id"] not in done]
     if limit:
         todo = todo[:limit]
     print(f"[{model_id}] {len(done)} done, {len(todo)} to run -> {out_path.name}")
 
-    _drop_partial_tail(out_path)
     failures = 0
     with open(out_path, "a", encoding="utf-8") as f, \
             ThreadPoolExecutor(max_workers=workers) as pool:
@@ -359,7 +359,10 @@ def write_summary(out_dir: Path) -> Path:
         rows = list(_iter_jsonl(path))
         model_key = next((r.get("model") for r in rows if r.get("model")),
                          path.stem)
-        models_export[model_key] = rows
+        # export only successful attempts; error rows stay in the JSONL
+        # journal but must not inflate error_analysis counts
+        ok_rows = [r for r in rows if not r.get("error")]
+        models_export[model_key] = ok_rows
         summaries.append(summarize(model_key, rows))
     out_path = out_dir / "summary.json"
     out_path.write_text(json.dumps(summaries, ensure_ascii=False, indent=2),
