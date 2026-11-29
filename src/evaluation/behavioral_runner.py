@@ -52,14 +52,12 @@ from metrics.scoring import accuracy, mean, ms_per_token  # noqa: E402
 GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODELS_ENDPOINT = "https://api.groq.com/openai/v1/models"
 
-# Groq retired llama-3.1/3.3 and qwen-2.5 on the free/dev tier in 2026;
-# these are the current supported chat models. Pass --models to override
-# (e.g. the original llama/gemma ids if your plan still serves them).
+# Groq's current production chat models (free/dev tier). Older llama/gemma/
+# qwen-2.5 IDs were retired in 2025-2026 — check --list-models for what your
+# plan serves and pass preferred IDs via --models.
 DEFAULT_MODELS = [
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
-    "gemma2-9b-it",
-    "qwen/qwen3.8-27b",
 ]
 
 SYSTEM_PROMPT = (

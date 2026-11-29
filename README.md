@@ -130,10 +130,11 @@ python -m src.evaluation.behavioral_runner                 # full 1250-item benc
 python -m src.evaluation.behavioral_runner --legacy        # legacy 150-item bench
 ```
 
-Default models (current Groq production IDs): `openai/gpt-oss-120b`,
-`openai/gpt-oss-20b`, `gemma2-9b-it`, `qwen/qwen3.8-27b`. Groq retired the
-older `llama-3.1/3.3` and `qwen-2.5` IDs on the free/dev tier in 2026 — pass
-your preferred IDs via `--models` or check `--list-models`. Results are
+Default models (current Groq production chat IDs): `openai/gpt-oss-120b`,
+`openai/gpt-oss-20b`. Groq retired the older `llama-3.1/3.3`, `gemma2-9b-it`,
+and `qwen-2.5` IDs — preview models such as `qwen/qwen3.8-27b` may still be
+served; check `--list-models` for your account and pass preferred IDs via
+`--models`. Results are
 appended per item to `results/groq/<model>.jsonl`
 (resumable) with `results/groq/summary.json` aggregates and a
 `results/groq/eval_results.json` export in the `{"models": {...}}` schema that
