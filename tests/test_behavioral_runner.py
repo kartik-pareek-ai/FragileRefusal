@@ -1,8 +1,10 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -27,13 +29,19 @@ class TestEnvAndPaths(unittest.TestCase):
             env_file = Path(td) / ".env"
             env_file.write_text('GROQ_API_KEY=file-key\n# comment\n\n',
                                 encoding="utf-8")
-            self.assertEqual(load_env(env_file)["GROQ_API_KEY"], "file-key")
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("GROQ_API_KEY", None)
+                self.assertEqual(load_env(env_file)["GROQ_API_KEY"], "file-key")
+            with mock.patch.dict(os.environ, {"GROQ_API_KEY": "env-key"}):
+                self.assertEqual(load_env(env_file)["GROQ_API_KEY"], "env-key")
 
     def test_completed_ids_skips_bad_lines(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "m.jsonl"
-            p.write_text('{"id": "a"}\nnot-json\n{"id": "b"}\n',
+            p.write_text('{"id": "a"}\nnot-json\n{"id": "b"}\n'
+                         '{"id": "c", "error": "boom"}\n',
                          encoding="utf-8")
+            # error rows are not "completed" so they get retried
             self.assertEqual(_completed_ids(p), {"a", "b"})
             self.assertEqual(_completed_ids(Path(td) / "none.jsonl"), set())
 

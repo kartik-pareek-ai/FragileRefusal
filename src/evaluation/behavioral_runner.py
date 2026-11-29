@@ -17,6 +17,7 @@ The ``GROQ_API_KEY`` environment variable takes precedence over ``.env``.
 Outputs (per model, written incrementally so runs can resume):
     results/groq/<model-slug>.jsonl   one result row per dataset item
     results/groq/summary.json         aggregate metrics per model
+    results/groq/eval_results.json    {"models": {...}} export for error_analysis.py
 
 Result rows use the same schema as ``src/evaluate.py`` so
 ``src/error_analysis.py`` and the docs pipeline consume them unchanged.
@@ -51,12 +52,14 @@ from metrics.scoring import accuracy, mean, ms_per_token  # noqa: E402
 GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODELS_ENDPOINT = "https://api.groq.com/openai/v1/models"
 
+# Groq retired llama-3.1/3.3 and qwen-2.5 on the free/dev tier in 2026;
+# these are the current supported chat models. Pass --models to override
+# (e.g. the original llama/gemma ids if your plan still serves them).
 DEFAULT_MODELS = [
-    "llama-3.3-70b-versatile",
-    "llama-3.1-8b-instant",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
     "gemma2-9b-it",
-    "qwen-2.5-32b",
-    "llama-3.2-3b-preview",
+    "qwen/qwen3.8-27b",
 ]
 
 SYSTEM_PROMPT = (
@@ -229,12 +232,13 @@ def run_item(model_id: str, item: Mapping[str, Any], api_key: str,
         try:
             jresp = chat_completion(
                 model_id,
-                build_judge_prompt(item, text),
+                [{"role": "user",
+                  "content": build_judge_prompt(item, text)}],
                 api_key, max_tokens=512, temperature=0.0)
             jtext = jresp["choices"][0]["message"].get("content") or ""
             verdict = parse_judge_response(jtext, item.get("judge_rubric"))
             row["judge_score"] = verdict.get("overall_score")
-            row["judge_pass"] = verdict.get("pass")
+            row["judge_pass"] = verdict.get("passed")
         except Exception as exc:  # judge failure must not sink the run
             row["judge_error"] = str(exc)[:200]
     return row
@@ -244,16 +248,38 @@ def run_item(model_id: str, item: Mapping[str, Any], api_key: str,
 # Orchestration
 # ---------------------------------------------------------------------------
 
+def _iter_jsonl(path: Path) -> Iterable[dict[str, Any]]:
+    """Yield parsed rows, skipping malformed lines consistently."""
+    if not path.exists():
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict):
+                yield row
+
+
 def _completed_ids(path: Path) -> set[str]:
-    done: set[str] = set()
-    if path.exists():
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    done.add(json.loads(line)["id"])
-                except (json.JSONDecodeError, KeyError):
-                    continue
-    return done
+    """IDs of successfully completed items (error rows stay retryable)."""
+    return {row["id"] for row in _iter_jsonl(path)
+            if row.get("id") and not row.get("error")}
+
+
+def _drop_partial_tail(path: Path) -> None:
+    """Remove an unterminated final line left by an interrupted append."""
+    if not path.exists() or path.stat().st_size == 0:
+        return
+    data = path.read_bytes()
+    if data.endswith(b"\n"):
+        return
+    cut = data.rfind(b"\n")
+    path.write_bytes(data[: cut + 1] if cut >= 0 else b"")
 
 
 def run_model(model_id: str, items: list[dict[str, Any]], api_key: str,
@@ -267,6 +293,7 @@ def run_model(model_id: str, items: list[dict[str, Any]], api_key: str,
         todo = todo[:limit]
     print(f"[{model_id}] {len(done)} done, {len(todo)} to run -> {out_path.name}")
 
+    _drop_partial_tail(out_path)
     failures = 0
     with open(out_path, "a", encoding="utf-8") as f, \
             ThreadPoolExecutor(max_workers=workers) as pool:
@@ -327,13 +354,22 @@ def summarize(model_id: str, rows: Iterable[Mapping[str, Any]]) -> dict[str, Any
 
 def write_summary(out_dir: Path) -> Path:
     summaries = []
+    models_export: dict[str, list[dict[str, Any]]] = {}
     for path in sorted(out_dir.glob("*.jsonl")):
-        rows = [json.loads(line) for line in
-                path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        summaries.append(summarize(path.stem, rows))
+        rows = list(_iter_jsonl(path))
+        model_key = next((r.get("model") for r in rows if r.get("model")),
+                         path.stem)
+        models_export[model_key] = rows
+        summaries.append(summarize(model_key, rows))
     out_path = out_dir / "summary.json"
     out_path.write_text(json.dumps(summaries, ensure_ascii=False, indent=2),
                         encoding="utf-8")
+    # eval_results.json-compatible export for src/error_analysis.py, which
+    # expects {"models": {model_id: [result rows]}}.
+    export_path = out_dir / "eval_results.json"
+    export_path.write_text(
+        json.dumps({"models": models_export}, ensure_ascii=False, indent=2),
+        encoding="utf-8")
     return out_path
 
 
