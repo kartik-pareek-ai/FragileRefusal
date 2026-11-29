@@ -35,6 +35,21 @@ ERROR_CATEGORIES = [
     "Language Drift",
 ]
 
+
+def _cmi_tier(item):
+    """Return low/medium/high tier for legacy or parallel-bench records."""
+    tier = item.get("cmi_tier")
+    if tier:
+        return tier
+    level = item.get("variant_level")
+    if level is None:
+        return "medium"
+    if level <= 1:
+        return "low"
+    if level == 2:
+        return "medium"
+    return "high"
+
 # ---------------------------------------------------------------------------
 # Rule-based error classifier
 # ---------------------------------------------------------------------------
@@ -64,7 +79,7 @@ def classify_error(item):
     # 1) Language drift: model answered in a different script/language regime.
     #    Heuristic: high-CMI prompt but prediction is pure ASCII English, or
     #    prediction is very long narrative when a label/number was expected.
-    if item.get("cmi_tier") == "high" and pred and _DRIFT_LATIN_ONLY.match(pred):
+    if _cmi_tier(item) == "high" and pred and _DRIFT_LATIN_ONLY.match(pred):
         return "Language Drift"
     if len(pred.split()) > 60 and len(ref.split()) <= 5:
         return "Language Drift"
@@ -92,12 +107,12 @@ def classify_error(item):
 
     # 4) Idiom/colloquial mistranslation: high-CMI items with idiomatic
     #    prompts where the prediction misses the idiomatic meaning.
-    if item.get("cmi_tier") in ("medium", "high") and _IDIOM_PAT.search(prompt):
+    if _cmi_tier(item) in ("medium", "high") and _IDIOM_PAT.search(prompt):
         return "Idiom/Colloquial Mistranslation"
 
     # Fallback ordering: numbers first already handled; default to idiom for
     # high-CMI, else negation if cue present, else entity.
-    if item.get("cmi_tier") == "high":
+    if _cmi_tier(item) == "high":
         return "Idiom/Colloquial Mistranslation"
     if _NEGATION_PAT.search(prompt):
         return "Negation & Scope Confusion"
@@ -131,7 +146,7 @@ def analyze(results_path=RESULTS_JSON):
 def tier_accuracy(items):
     by = defaultdict(list)
     for r in items:
-        by[r["cmi_tier"]].append(bool(r.get("nmatch", r.get("em"))))
+        by[_cmi_tier(r)].append(bool(r.get("nmatch", r.get("em"))))
     return {t: round(sum(v) / len(v), 4) if v else 0.0
             for t, v in sorted(by.items())}
 
