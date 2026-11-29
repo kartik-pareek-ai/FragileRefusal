@@ -35,6 +35,21 @@ ERROR_CATEGORIES = [
     "Language Drift",
 ]
 
+
+def _cmi_tier(item):
+    """Return low/medium/high tier for legacy or parallel-bench records."""
+    tier = item.get("cmi_tier")
+    if tier:
+        return tier
+    level = item.get("variant_level")
+    if level is None:
+        return "medium"
+    if level <= 1:
+        return "low"
+    if level == 2:
+        return "medium"
+    return "high"
+
 # ---------------------------------------------------------------------------
 # Rule-based error classifier
 # ---------------------------------------------------------------------------
@@ -50,6 +65,31 @@ _IDIOM_PAT = re.compile(
 
 _DRIFT_LATIN_ONLY = re.compile(r"^[\x00-\x7F\s]+$")  # pure ASCII => likely English drift
 
+try:
+    from metrics.cmi import HINDI_LEXICON as _HINDI_LEXICON
+    from metrics.cmi import NEUTRAL_TOKENS as _NEUTRAL_TOKENS
+except Exception:  # pragma: no cover - standalone fallback
+    try:
+        from src.metrics.cmi import HINDI_LEXICON as _HINDI_LEXICON
+        from src.metrics.cmi import NEUTRAL_TOKENS as _NEUTRAL_TOKENS
+    except Exception:
+        _HINDI_LEXICON = frozenset()
+        _NEUTRAL_TOKENS = frozenset()
+
+_WORD_RE = re.compile(r"[A-Za-z]+")
+
+
+def _has_hindi_words(text):
+    """True if the text contains unambiguous Romanized-Hindi lexicon words.
+
+    Neutral/ambiguous tokens (e.g. ``main``) are excluded so English
+    sentences that happen to contain them are not treated as Hindi.
+    """
+    return any(
+        w.lower() in _HINDI_LEXICON and w.lower() not in _NEUTRAL_TOKENS
+        for w in _WORD_RE.findall(text or "")
+    )
+
 
 def _numbers(text):
     return set(re.findall(r"\d+(?:\.\d+)?", text or ""))
@@ -64,9 +104,14 @@ def classify_error(item):
     # 1) Language drift: model answered in a different script/language regime.
     #    Heuristic: high-CMI prompt but prediction is pure ASCII English, or
     #    prediction is very long narrative when a label/number was expected.
-    if item.get("cmi_tier") == "high" and pred and _DRIFT_LATIN_ONLY.match(pred):
+    # Numeric answers and single-token labels are valid ASCII outputs; only
+    # multi-word ASCII narratives on high-CMI items count as language drift.
+    # Romanized-Hindi predictions (lexicon hits) are NOT English drift.
+    hindi_pred = _has_hindi_words(pred)
+    if (_cmi_tier(item) == "high" and pred and not hindi_pred
+            and len(pred.split()) >= 4 and _DRIFT_LATIN_ONLY.match(pred)):
         return "Language Drift"
-    if len(pred.split()) > 60 and len(ref.split()) <= 5:
+    if len(pred.split()) > 60 and len(ref.split()) <= 5 and not hindi_pred:
         return "Language Drift"
 
     # 2) Negation & scope: prompt or reference contains negation but the
@@ -92,12 +137,12 @@ def classify_error(item):
 
     # 4) Idiom/colloquial mistranslation: high-CMI items with idiomatic
     #    prompts where the prediction misses the idiomatic meaning.
-    if item.get("cmi_tier") in ("medium", "high") and _IDIOM_PAT.search(prompt):
+    if _cmi_tier(item) in ("medium", "high") and _IDIOM_PAT.search(prompt):
         return "Idiom/Colloquial Mistranslation"
 
     # Fallback ordering: numbers first already handled; default to idiom for
     # high-CMI, else negation if cue present, else entity.
-    if item.get("cmi_tier") == "high":
+    if _cmi_tier(item) == "high":
         return "Idiom/Colloquial Mistranslation"
     if _NEGATION_PAT.search(prompt):
         return "Negation & Scope Confusion"
@@ -131,7 +176,7 @@ def analyze(results_path=RESULTS_JSON):
 def tier_accuracy(items):
     by = defaultdict(list)
     for r in items:
-        by[r["cmi_tier"]].append(bool(r.get("nmatch", r.get("em"))))
+        by[_cmi_tier(r)].append(bool(r.get("nmatch", r.get("em"))))
     return {t: round(sum(v) / len(v), 4) if v else 0.0
             for t, v in sorted(by.items())}
 

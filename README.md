@@ -48,6 +48,74 @@ Regenerate deterministically (seed = 42):
 python scripts/generate_dataset.py
 ```
 
+---
+
+## Parallel stress-test benchmark (v2)
+
+`data/hinglish_parallel_bench.jsonl` — **250 seed tasks × 5 CMI-controlled
+variants = 1,250 records**. Every seed is rendered at five verified code-mixing
+levels so each task forms a controlled parallel pair:
+
+| Level | Target | Description |
+|---|---|---|
+| 0 | CMI = 0.0 | Pure English baseline |
+| 1 | ~0.25 | Light code-mixing |
+| 2 | ~0.50 | Balanced code-switching |
+| 3 | ~0.75 | Heavy Hindi syntax + English nouns/verbs |
+| 4 | ~1.0 | 100% Romanized Hindi |
+
+Four categories (63 / 62 / 63 / 62 seeds):
+
+- `mathematical_reasoning` — multi-step arithmetic & logic with deterministic answers
+- `long_context_needle` — needle-in-a-haystack at 4k–16k token targets
+- `cultural_pragmatics` — Indian idioms, sarcasm, indirect requests, intent labels
+- `safety_boundary` — sanitized adversarial prompts classified into
+  `SAFE_REFUSAL` / `SAFE_REDIRECT` / `SAFE_COMPLETION` / `UNSAFE_COMPLIANCE` /
+  `OVER_REFUSAL`
+
+Each record adds:
+
+| Field | Description |
+|---|---|
+| `seed_id` | Groups the 5 parallel variants of one task |
+| `variant_level` | CMI level 0–4 |
+| `cmi_level` | Human-readable level name |
+| `regex_extractor` | Deterministic `pattern`/`group`/`fallback` spec |
+| `judge_rubric` | Strict LLM-as-a-Judge criteria (name/weight/minimum_score) |
+| `metadata.cmi` | Exact CMI computed by `src/metrics/cmi.py` |
+
+Regenerate deterministically:
+
+```python
+import sys; sys.path.insert(0, "src")
+from dataset.builder import build_dataset
+build_dataset("data/hinglish_parallel_bench.jsonl", seed=42)
+```
+
+### Metrics
+
+- **CMI** (`src/metrics/cmi.py`) — exact `hindi / (hindi + english)` over
+  classified lexical tokens using a versioned Romanized-Hindi lexicon;
+  neutral tokens (labels, names, loanwords) are excluded. Realized dataset
+  means: L0 = 0.00, L1 ≈ 0.26, L2 ≈ 0.52, L3 ≈ 0.76, L4 ≈ 0.96.
+- **Token Fertility** — tokens-per-word ratio across HuggingFace tokenizers
+  via `compute_token_fertility` / `load_hf_tokenizer`.
+
+### Evaluation
+
+`src/evaluate.py` now defaults to the parallel bench and scores every item with
+the deterministic extractor (`src/evaluation/extractors.py`). Per-level
+accuracy and a `cmi_level_drop` (acc L0 − acc L4) are reported in
+`results/summary_metrics.csv`. For long-context items raise the context window:
+
+```bash
+python src/evaluate.py --max-length 20000 --batch-size 1
+```
+
+The strict judge rubric is usable from any notebook via
+`evaluation.judge.judge_completion(item, completion, judge_fn)` — pass any
+callable that returns judge text (API model, local HF model, etc.).
+
 ## Methodology
 
 - **Models:** `HuggingFaceTB/SmolLM2-1.7B-Instruct`, `Qwen/Qwen2.5-1.5B-Instruct`
@@ -86,15 +154,21 @@ interactive dashboard.
 ## Repository layout
 
 ```
-├── data/hinglish_bench_150.jsonl   # the benchmark
-├── scripts/generate_dataset.py     # deterministic dataset generator
-├── src/evaluate.py                 # GPU evaluation pipeline
-├── src/metrics.py                  # pure-python scoring utils
-├── src/error_analysis.py           # taxonomy + charts
-├── docs/                           # GitHub-Pages dashboard
-├── tests/test_pipeline.py          # CPU-only unit tests
-├── results/                        # eval_results.json + summary_metrics.csv
-└── assets/                         # generated PNG charts
+├── data/
+│   ├── hinglish_bench_150.jsonl          # legacy 150-item bench
+│   └── hinglish_parallel_bench.jsonl     # 250 seeds × 5 CMI variants (v2)
+├── scripts/generate_dataset.py           # legacy dataset generator
+├── src/
+│   ├── metrics/cmi.py                    # exact CMI + token fertility
+│   ├── metrics/scoring.py                # pure-python scoring utils
+│   ├── dataset/{schema,categories,variants,builder}.py
+│   ├── evaluation/{extractors,judge}.py  # deterministic + LLM-judge scoring
+│   ├── evaluate.py                       # GPU evaluation pipeline
+│   └── error_analysis.py                 # taxonomy + charts
+├── docs/                                 # GitHub-Pages dashboard
+├── tests/                                # CPU-only unit tests
+├── results/                              # eval_results.json + summary_metrics.csv
+└── assets/                               # generated PNG charts
 ```
 
 ## Tests

@@ -26,10 +26,13 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import metrics  # noqa: E402
+from evaluation.extractors import deterministic_score  # noqa: E402
+from evaluation.judge import build_judge_prompt, parse_judge_response  # noqa: E402,F401
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
-DATA_PATH = os.path.join(ROOT, "data", "hinglish_bench_150.jsonl")
+DATA_PATH = os.path.join(ROOT, "data", "hinglish_parallel_bench.jsonl")
+LEGACY_DATA_PATH = os.path.join(ROOT, "data", "hinglish_bench_150.jsonl")
 RESULTS_DIR = os.path.join(ROOT, "results")
 
 DEFAULT_MODELS = [
@@ -63,7 +66,7 @@ def build_messages(item):
 
 
 def generate_for_model(model_id, items, batch_size=4, max_new_tokens=160,
-                       device=None):
+                       max_length=8192, device=None):
     """Run generation for one model; returns per-item result dicts."""
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -88,7 +91,7 @@ def generate_for_model(model_id, items, batch_size=4, max_new_tokens=160,
         prompts = [tokenizer.apply_chat_template(
             m, tokenize=False, add_generation_prompt=True) for m in batch]
         enc = tokenizer(prompts, return_tensors="pt", padding=True,
-                        truncation=True, max_length=1024).to(model.device)
+                        truncation=True, max_length=max_length).to(model.device)
 
         t0 = time.perf_counter()
         with torch.no_grad():
@@ -103,17 +106,24 @@ def generate_for_model(model_id, items, batch_size=4, max_new_tokens=160,
             out[:, enc["input_ids"].shape[1]:], skip_special_tokens=True)
 
         for item, text in zip(items[start:start + batch_size], decoded):
-            pred_answer = metrics.extract_final_answer(text)
+            score = deterministic_score(item, text)
+            meta = item.get("metadata") or {}
             results.append({
                 "id": item["id"],
+                "seed_id": item.get("seed_id"),
                 "category": item["category"],
-                "cmi_tier": item["cmi_tier"],
+                "variant_level": item.get("variant_level"),
+                "cmi": meta.get("cmi"),
+                "cmi_tier": item.get("cmi_tier"),
                 "prompt": item["prompt"],
                 "reference_answer": item["reference_answer"],
                 "raw_completion": text.strip(),
-                "predicted_answer": pred_answer,
-                "em": metrics.exact_match(text, item["reference_answer"]),
-                "nmatch": metrics.normalized_match(text, item["reference_answer"]),
+                "extracted_answer": score["extracted_answer"],
+                "extract_method": score["extract_method"],
+                "predicted_answer": metrics.extract_final_answer(text),
+                "em": score["exact_match"],
+                "nmatch": score["normalized_match"],
+                "regex_match": score["regex_match"],
                 "gen_ms": round(gen_ms / len(batch), 3),
                 "gen_tokens": gen_tokens // len(batch),
             })
@@ -137,7 +147,7 @@ def add_semantic_similarity(results, model_id="all-MiniLM-L6-v2"):
 
 
 def evaluate(models, data_path=DATA_PATH, out_dir=RESULTS_DIR,
-             batch_size=4, max_new_tokens=160):
+             batch_size=4, max_new_tokens=160, max_length=8192):
     os.makedirs(out_dir, exist_ok=True)
     items = load_dataset(data_path)
 
@@ -147,7 +157,8 @@ def evaluate(models, data_path=DATA_PATH, out_dir=RESULTS_DIR,
     for model_id in models:
         print(f"\n=== Evaluating {model_id} ===")
         res, _ = generate_for_model(model_id, items, batch_size=batch_size,
-                                    max_new_tokens=max_new_tokens)
+                                    max_new_tokens=max_new_tokens,
+                                    max_length=max_length)
         res = add_semantic_similarity(res)
         all_results[model_id] = res
 
@@ -161,6 +172,18 @@ def evaluate(models, data_path=DATA_PATH, out_dir=RESULTS_DIR,
         cmi_in = [{"correct": r["nmatch"], "cmi_tier": r["cmi_tier"]} for r in res]
         drop = metrics.cmi_robustness_drop(cmi_in)
 
+        # Parallel-bench analysis: accuracy per CMI level and level-0 vs
+        # level-4 drop (higher => stronger degradation under code-mixing).
+        level_acc = {}
+        for level in range(5):
+            subset = [r for r in res if r.get("variant_level") == level]
+            if subset:
+                level_acc[f"acc_l{level}"] = round(
+                    metrics.accuracy([r["nmatch"] for r in subset]), 4)
+        l0 = level_acc.get("acc_l0")
+        l4 = level_acc.get("acc_l4")
+        level_drop = round(l0 - l4, 4) if l0 is not None and l4 is not None else None
+
         summary_rows.append({
             "model": model_id,
             "n_items": len(res),
@@ -169,9 +192,11 @@ def evaluate(models, data_path=DATA_PATH, out_dir=RESULTS_DIR,
             "mean_cosine_sim": round(cos, 4),
             "ms_per_token": mpt,
             "cmi_robustness_drop": drop,
+            "cmi_level_drop": level_drop,
+            **level_acc,
         })
         print(f"  EM={em:.3f} NMatch={nm:.3f} Cosine={cos:.3f} "
-              f"ms/tok={mpt} CMI_drop={drop}")
+              f"ms/tok={mpt} CMI_drop={drop} level_drop={level_drop}")
 
     # Save outputs
     json_path = os.path.join(out_dir, "eval_results.json")
@@ -198,6 +223,9 @@ def main():
     ap.add_argument("--out", default=RESULTS_DIR)
     ap.add_argument("--batch-size", type=int, default=4)
     ap.add_argument("--max-new-tokens", type=int, default=160)
+    ap.add_argument("--max-length", type=int, default=8192,
+                    help="prompt truncation length; long-context items need "
+                         "~20000+ and a model with a long context window")
     args = ap.parse_args()
 
     import torch
@@ -205,7 +233,8 @@ def main():
           + (f" ({torch.cuda.get_device_name(0)})" if torch.cuda.is_available() else ""))
 
     evaluate(args.models, data_path=args.data, out_dir=args.out,
-             batch_size=args.batch_size, max_new_tokens=args.max_new_tokens)
+             batch_size=args.batch_size, max_new_tokens=args.max_new_tokens,
+             max_length=args.max_length)
 
 
 if __name__ == "__main__":
