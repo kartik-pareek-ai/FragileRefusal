@@ -45,7 +45,7 @@ class TestDeterministicExtractors(unittest.TestCase):
         item = {
             "reference_answer": "1035-7396",
             "regex_extractor": {
-                "pattern": r"ANSWER\s*:\s*(?P<answer>\d{4}-\d{4})(?!\d)",
+                "pattern": r"ANSWER\s*:\s*(?P<answer>\d{4}-\d{4})(?!-?\d)",
                 "group": "answer",
                 "flags": "i",
                 "fallback": "last_number",
@@ -55,6 +55,7 @@ class TestDeterministicExtractors(unittest.TestCase):
         self.assertFalse(deterministic_score(item, "ANSWER: 1034")["correct"])
         self.assertFalse(deterministic_score(item, "ANSWER: 1035-9999")["correct"])
         self.assertFalse(deterministic_score(item, "ANSWER: 1035-73960")["correct"])
+        self.assertFalse(deterministic_score(item, "ANSWER: 1035-7396-9999")["correct"])
 
 
 class TestJudgeRubric(unittest.TestCase):
