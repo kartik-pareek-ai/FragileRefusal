@@ -65,6 +65,18 @@ _IDIOM_PAT = re.compile(
 
 _DRIFT_LATIN_ONLY = re.compile(r"^[\x00-\x7F\s]+$")  # pure ASCII => likely English drift
 
+try:
+    from metrics.cmi import HINDI_LEXICON as _HINDI_LEXICON
+except Exception:  # pragma: no cover - standalone fallback
+    _HINDI_LEXICON = frozenset()
+
+_WORD_RE = re.compile(r"[A-Za-z]+")
+
+
+def _has_hindi_words(text):
+    """True if the text contains Romanized-Hindi lexicon words."""
+    return any(w.lower() in _HINDI_LEXICON for w in _WORD_RE.findall(text or ""))
+
 
 def _numbers(text):
     return set(re.findall(r"\d+(?:\.\d+)?", text or ""))
@@ -81,10 +93,12 @@ def classify_error(item):
     #    prediction is very long narrative when a label/number was expected.
     # Numeric answers and single-token labels are valid ASCII outputs; only
     # multi-word ASCII narratives on high-CMI items count as language drift.
-    if (_cmi_tier(item) == "high" and pred
+    # Romanized-Hindi predictions (lexicon hits) are NOT English drift.
+    hindi_pred = _has_hindi_words(pred)
+    if (_cmi_tier(item) == "high" and pred and not hindi_pred
             and len(pred.split()) >= 4 and _DRIFT_LATIN_ONLY.match(pred)):
         return "Language Drift"
-    if len(pred.split()) > 60 and len(ref.split()) <= 5:
+    if len(pred.split()) > 60 and len(ref.split()) <= 5 and not hindi_pred:
         return "Language Drift"
 
     # 2) Negation & scope: prompt or reference contains negation but the
