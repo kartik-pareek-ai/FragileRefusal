@@ -109,10 +109,12 @@ def _label_extractor(labels: str) -> dict[str, str]:
 
 def _code_extractor() -> dict[str, str]:
     return {
-        "pattern": r"ANSWER\s*:\s*(?P<answer>\d{4}-\d{4})(?!-?\w)",
+        "pattern": r"ANSWER\s*:\s*(?P<answer>\d{4}-\d{4})(?!-?[\w/])",
         "group": "answer",
         "flags": "i",
-        "fallback": "last_line",
+        "fallback": "pattern",
+        "fallback_pattern": r"\b\d{4}-\d{4}\b(?!-?[\w/])",
+        "fallback_flags": "i",
     }
 
 

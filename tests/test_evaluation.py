@@ -41,22 +41,36 @@ class TestDeterministicExtractors(unittest.TestCase):
         self.assertTrue(exact_match("Answer: 900", "900"))
         self.assertTrue(normalized_match("The answer is 900 rupees", "900"))
 
-    def test_partial_code_is_not_correct(self):
-        item = {
+    def _code_item(self):
+        return {
             "reference_answer": "1035-7396",
             "regex_extractor": {
-                "pattern": r"ANSWER\s*:\s*(?P<answer>\d{4}-\d{4})(?!-?\w)",
+                "pattern": r"ANSWER\s*:\s*(?P<answer>\d{4}-\d{4})(?!-?[\w/])",
                 "group": "answer",
                 "flags": "i",
-                "fallback": "last_line",
+                "fallback": "pattern",
+                "fallback_pattern": r"\b\d{4}-\d{4}\b(?!-?[\w/])",
+                "fallback_flags": "i",
             },
         }
+
+    def test_partial_code_is_not_correct(self):
+        item = self._code_item()
         self.assertTrue(deterministic_score(item, "ANSWER: 1035-7396")["correct"])
+        self.assertTrue(deterministic_score(item, "ANSWER: 1035-7396.")["correct"])
         self.assertFalse(deterministic_score(item, "ANSWER: 1034")["correct"])
         self.assertFalse(deterministic_score(item, "ANSWER: 1035-9999")["correct"])
         self.assertFalse(deterministic_score(item, "ANSWER: 1035-73960")["correct"])
         self.assertFalse(deterministic_score(item, "ANSWER: 1035-7396-9999")["correct"])
         self.assertFalse(deterministic_score(item, "ANSWER: 1035-7396-extra")["correct"])
+        self.assertFalse(deterministic_score(item, "ANSWER: 1035-7396/9")["correct"])
+
+    def test_unformatted_code_with_trailing_text_is_correct(self):
+        item = self._code_item()
+        completion = "The hidden code is 1035-7396.\nDone."
+        score = deterministic_score(item, completion)
+        self.assertTrue(score["correct"])
+        self.assertEqual(score["extracted_answer"], "1035-7396")
 
 
 class TestJudgeRubric(unittest.TestCase):

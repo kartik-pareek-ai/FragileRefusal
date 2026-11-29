@@ -75,6 +75,21 @@ def extract_answer(text: str, spec: Mapping[str, Any]) -> ExtractionResult:
         return ExtractionResult(_last_number(text), "fallback:last_number")
     if fallback == "last_line":
         return ExtractionResult(_last_line(text), "fallback:last_line")
+    if fallback == "pattern":
+        fb_pattern = spec.get("fallback_pattern")
+        if fb_pattern:
+            flags = _compile_flags(spec.get("fallback_flags"))
+            match = None
+            for candidate in re.finditer(fb_pattern, text, flags):
+                match = candidate
+            if match:
+                group = spec.get("group", "answer")
+                if group and group in match.groupdict() and match.group(group):
+                    return ExtractionResult(match.group(group).strip(), "fallback:pattern")
+                if match.groups():
+                    return ExtractionResult(match.group(1).strip(), "fallback:pattern")
+                return ExtractionResult(match.group(0).strip(), "fallback:pattern")
+        return ExtractionResult(_last_line(text), "fallback:last_line")
     raise ValueError(f"unknown extractor fallback: {fallback!r}")
 
 
