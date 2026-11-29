@@ -252,9 +252,12 @@ def _iter_jsonl(path: Path) -> Iterable[dict[str, Any]]:
     """Yield parsed rows, skipping malformed lines consistently."""
     if not path.exists():
         return
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            line = line.strip()
+    with open(path, "rb") as f:
+        for raw in f:
+            try:
+                line = raw.decode("utf-8").strip()
+            except UnicodeDecodeError:
+                continue  # torn write: skip, item stays retryable
             if not line:
                 continue
             try:
@@ -268,7 +271,7 @@ def _iter_jsonl(path: Path) -> Iterable[dict[str, Any]]:
 def _completed_ids(path: Path) -> set[str]:
     """IDs of successfully completed items (error rows stay retryable)."""
     return {row["id"] for row in _iter_jsonl(path)
-            if row.get("id") and not row.get("error")}
+            if row.get("id") and "error" not in row}
 
 
 def _drop_partial_tail(path: Path) -> None:
@@ -324,7 +327,7 @@ def run_model(model_id: str, items: list[dict[str, Any]], api_key: str,
 
 
 def summarize(model_id: str, rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    rows = [r for r in rows if not r.get("error")]
+    rows = [r for r in rows if "error" not in r]
     if not rows:
         return {"model": model_id, "n_items": 0}
     em = accuracy([bool(r.get("em")) for r in rows])
@@ -361,7 +364,7 @@ def write_summary(out_dir: Path) -> Path:
                          path.stem)
         # export only successful attempts; error rows stay in the JSONL
         # journal but must not inflate error_analysis counts
-        ok_rows = [r for r in rows if not r.get("error")]
+        ok_rows = [r for r in rows if "error" not in r]
         models_export[model_key] = ok_rows
         summaries.append(summarize(model_key, rows))
     out_path = out_dir / "summary.json"

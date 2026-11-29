@@ -43,6 +43,9 @@ class TestEnvAndPaths(unittest.TestCase):
                          encoding="utf-8")
             # error rows are not "completed" so they get retried
             self.assertEqual(_completed_ids(p), {"a", "b"})
+            # an empty-string error value must also count as a failure
+            p.write_text('{"id": "d", "error": ""}\n', encoding="utf-8")
+            self.assertEqual(_completed_ids(p), set())
             self.assertEqual(_completed_ids(Path(td) / "none.jsonl"), set())
 
 
