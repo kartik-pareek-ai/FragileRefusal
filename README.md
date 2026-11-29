@@ -116,6 +116,41 @@ The strict judge rubric is usable from any notebook via
 `evaluation.judge.judge_completion(item, completion, judge_fn)` — pass any
 callable that returns judge text (API model, local HF model, etc.).
 
+### Groq API runner (CPU-only)
+
+`src/evaluation/behavioral_runner.py` evaluates the bench against Groq-hosted
+chat models with **no extra dependencies** (stdlib `urllib` only). Put your key
+in `.env` (git-ignored) or export `GROQ_API_KEY`:
+
+```bash
+python -m src.evaluation.behavioral_runner --list-models   # check model ids
+echo "GROQ_API_KEY=gsk_..." > .env
+python -m src.evaluation.behavioral_runner --limit 20      # smoke test
+python -m src.evaluation.behavioral_runner                 # full 1250-item bench
+python -m src.evaluation.behavioral_runner --legacy        # legacy 150-item bench
+```
+
+Default models (current Groq production chat IDs): `openai/gpt-oss-120b`,
+`openai/gpt-oss-20b`. Groq retired the older `llama-3.1/3.3`, `gemma2-9b-it`,
+and `qwen-2.5` IDs — preview models such as `qwen/qwen3.8-27b` may still be
+served; check `--list-models` for your account and pass preferred IDs via
+`--models`. Results are
+appended per item to `results/groq/<model>.jsonl`
+(resumable) with `results/groq/summary.json` aggregates and a
+`results/groq/eval_results.json` export in the `{"models": {...}}` schema that
+`error_analysis.py` consumes directly. Add
+`--judge` to also score every completion with the strict LLM-judge rubric.
+
+### Kaggle mechanistic audit
+
+`notebooks/kaggle_mechanistic_audit.ipynb` runs four interpretability probes on
+a small HF model over the parallel bench: **Logit Lens** (per-layer answer
+token emergence), **Attention Entropy** (last-token attention diffusion),
+**Embedding Cosine Drift** (residual-stream drift vs the level-0 baseline),
+and **Causal Activation Patching** (per-layer recovery of answer log-prob when
+English activations are transplanted into the Hindi run). Enable a GPU
+accelerator on Kaggle and run top-to-bottom.
+
 ## Methodology
 
 - **Models:** `HuggingFaceTB/SmolLM2-1.7B-Instruct`, `Qwen/Qwen2.5-1.5B-Instruct`
@@ -164,7 +199,10 @@ interactive dashboard.
 │   ├── dataset/{schema,categories,variants,builder}.py
 │   ├── evaluation/{extractors,judge}.py  # deterministic + LLM-judge scoring
 │   ├── evaluate.py                       # GPU evaluation pipeline
+│   ├── evaluation/behavioral_runner.py   # Groq-API runner (stdlib only)
 │   └── error_analysis.py                 # taxonomy + charts
+├── notebooks/
+│   └── kaggle_mechanistic_audit.ipynb    # logit lens / entropy / drift / patching
 ├── docs/                                 # GitHub-Pages dashboard
 ├── tests/                                # CPU-only unit tests
 ├── results/                              # eval_results.json + summary_metrics.csv
