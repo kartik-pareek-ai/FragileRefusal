@@ -107,6 +107,15 @@ def _label_extractor(labels: str) -> dict[str, str]:
     }
 
 
+def _code_extractor() -> dict[str, str]:
+    return {
+        "pattern": r"ANSWER\s*:\s*(?P<answer>\d{4}-\d{4})",
+        "group": "answer",
+        "flags": "i",
+        "fallback": "last_number",
+    }
+
+
 def _fmt_answer(value: Any) -> str:
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
@@ -151,7 +160,7 @@ _MATH_TEMPLATES: list[tuple[str, str, str, str, Callable[[dict], Any], Callable[
     ),
     (
         "{name} buys {n} books at {c} rupees each.",
-        "{name} {n} kitab {c} rupaye mein kharidta hai.",
+        "{name} {c} rupaye ki {n} kitab kharidta hai.",
         "He sells each book at {p} rupees. What is the total profit?",
         "Har kitab {p} rupaye mein bikta hai. Usse kul kitna jyada paisa mila?",
         lambda p: p["n"] * (p["p"] - p["c"]),
@@ -291,11 +300,13 @@ def _needle_hi(code: str) -> str:
 
 
 def _question_en() -> str:
-    return "What is the hidden marker code?"
+    return ("What is the hidden marker code? "
+            "End your answer with ANSWER: <answer>.")
 
 
 def _question_hi() -> str:
-    return "Chhupa hua nishaan ka code kya hai?"
+    return ("Chhupa hua nishaan ka code kya hai? "
+            "Apna jawab ANSWER: <answer> ke saath do.")
 
 
 def _long_context_seeds(
@@ -313,7 +324,7 @@ def _long_context_seeds(
                 (LONG_INSTR_EN, _question_en()),
                 (LONG_INSTR_HI, _question_hi()),
                 code,
-                _num_extractor(),
+                _code_extractor(),
                 context_token_target=target,
                 needle_en=_needle_en(code),
                 needle_hi=_needle_hi(code),

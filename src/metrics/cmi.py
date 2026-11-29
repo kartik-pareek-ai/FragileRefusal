@@ -350,97 +350,6 @@ def word_count(text: str) -> int:
     return len(_WORD_TOKEN_RE.findall(text))
 
 
-def compute_cmi_report(text: str) -> CMICounts:
-    """Return the full CMI count report for a prompt."""
-    tokens = tokenize_language(text)
-    hindi = sum(1 for token in tokens if token.language == LANGUAGE_HINDI)
-    english = sum(1 for token in tokens if token.language == LANGUAGE_ENGLISH)
-    neutral = sum(1 for token in tokens if token.language == LANGUAGE_NEUTRAL)
-    classified = hindi + english
-    cmi = hindi / classified if classified else 0.0
-    return CMICounts(
-        total_tokens=len(tokens),
-        hindi_tokens=hindi,
-        english_tokens=english,
-        neutral_tokens=neutral,
-        classified_tokens=classified,
-        cmi=round(cmi, 6),
-    )
-
-
-def compute_cmi(text: str) -> float:
-    """Return the bounded Code-Mixing Index for a prompt."""
-    return compute_cmi_report(text).cmi
-
-
-def _token_count_from_encoding(encoding: Any) -> int:
-    """Extract a token count from common HF/tokenizers return shapes."""
-    if hasattr(encoding, "ids"):
-        return len(encoding.ids)
-    if isinstance(encoding, (list, tuple)):
-        return len(encoding)
-    if isinstance(encoding, Mapping):
-        if "input_ids" in encoding:
-            return len(encoding["input_ids"])
-        if "ids" in encoding:
-            return len(encoding["ids"])
-    raise TypeError(f"unsupported tokenizer encoding type: {type(encoding)}")
-
-
-def compute_token_fertility(
-    text: str,
-    tokenizer: TokenizerLike,
-    tokenizer_name: str | None = None,
-) -> TokenFertilityReport:
-    """Compute tokens-per-word fertility for one HF-style tokenizer.
-
-    ``tokenizer`` may be a fast ``transformers`` tokenizer, a ``tokenizers``
-    ``Tokenizer``, or any object with an ``encode(text, add_special_tokens=...)``
-    method returning an object with ``.ids``, a list of ids, or a mapping with
-    ``input_ids``.
-    """
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("text must be a non-empty string")
-    words = word_count(text)
-    if words == 0:
-        raise ValueError("text must contain at least one word")
-    try:
-        encoding = tokenizer.encode(text, add_special_tokens=False)
-    except TypeError:
-        encoding = tokenizer.encode(text)
-    token_count = _token_count_from_encoding(encoding)
-    name = tokenizer_name or getattr(tokenizer, "name_or_path", None) or type(tokenizer).__name__
-    return TokenFertilityReport(
-        tokenizer_name=str(name),
-        token_count=token_count,
-        word_count=words,
-        fertility=round(token_count / words, 6),
-    )
-
-
-def compute_token_fertility_report(
-    text: str,
-    tokenizers: Mapping[str, TokenizerLike],
-) -> dict[str, TokenFertilityReport]:
-    """Compute fertility across a named mapping of tokenizers."""
-    if not tokenizers:
-        raise ValueError("tokenizers mapping must not be empty")
-    return {
-        name: compute_token_fertility(text, tokenizer, tokenizer_name=name)
-        for name, tokenizer in tokenizers.items()
-    }
-
-
-def load_hf_tokenizer(model_name: str) -> TokenizerLike:
-    """Load a HuggingFace tokenizer when ``transformers`` is available."""
-    try:
-        from transformers import AutoTokenizer  # type: ignore[import-not-found]
-    except ImportError as exc:  # pragma: no cover - optional dependency
-        raise RuntimeError(
-            "transformers is required for load_hf_tokenizer; install it or pass "
-            "a tokenizer object to compute_token_fertility"
-        ) from exc
-    return AutoTokenizer.from_pretrained(model_name)
 
 
 def compute_cmi_report(text: str) -> CMICounts:
@@ -488,7 +397,7 @@ def _token_ids(tokenizer: Any, text: str) -> list[int]:
     raise TypeError("tokenizer must be callable or expose encode()")
 
 
-def _load_hf_tokenizer(tokenizer_name: str) -> Any:
+def load_hf_tokenizer(tokenizer_name: str) -> Any:
     try:
         from transformers import AutoTokenizer
     except ImportError as exc:  # pragma: no cover - depends on environment
@@ -509,8 +418,9 @@ def compute_token_fertility(
     if words <= 0:
         raise ValueError("text must contain at least one word")
     if isinstance(tokenizer, str):
-        tokenizer = _load_hf_tokenizer(tokenizer)
-        tokenizer_name = tokenizer_name if tokenizer_name != "custom" else tokenizer
+        if tokenizer_name == "custom":
+            tokenizer_name = tokenizer
+        tokenizer = load_hf_tokenizer(tokenizer)
     ids = _token_ids(tokenizer, text)
     if not ids:
         raise ValueError("tokenizer produced zero tokens")

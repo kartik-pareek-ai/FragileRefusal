@@ -16,7 +16,12 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from metrics.scoring import normalized_match, normalize_text
+from metrics.scoring import (
+    exact_match as _legacy_exact_match,
+    extract_final_answer,
+    normalized_match as _legacy_normalized_match,
+    normalize_text,
+)
 
 _NUMBER_RE = re.compile(r"-?\d+(?:[.,:/-]\d+)*")
 _FLAG_MAP = {
@@ -73,15 +78,87 @@ def extract_answer(text: str, spec: Mapping[str, Any]) -> ExtractionResult:
     raise ValueError(f"unknown extractor fallback: {fallback!r}")
 
 
+_NUMERIC_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
+
+
+def _numeric_value(text: str) -> float | None:
+    candidate = text.strip().replace(",", "")
+    if _NUMERIC_RE.match(candidate):
+        try:
+            return float(candidate)
+        except ValueError:
+            return None
+    return None
+
+
+def _numeric_equal(a: str, b: str) -> bool:
+    va = _numeric_value(a)
+    vb = _numeric_value(b)
+    return va is not None and vb is not None and abs(va - vb) < 1e-9
+
+
 def deterministic_score(item: Mapping[str, Any], completion: str) -> dict[str, Any]:
     """Score a completion deterministically against a dataset record."""
     spec = item.get("regex_extractor") or {}
-    result = extract_answer(completion, spec)
     reference = str(item.get("reference_answer", ""))
+
+    if not spec:
+        # Legacy records carry no extractor spec: use the original scoring
+        # utilities so behaviour matches the pre-refactor pipeline exactly.
+        exact = _legacy_exact_match(completion, reference)
+        norm = _legacy_normalized_match(completion, reference)
+        return {
+            "extracted_answer": extract_final_answer(completion),
+            "extract_method": "legacy",
+            "regex_match": False,
+            "exact_match": exact,
+            "normalized_match": norm,
+            "correct": bool(exact or norm),
+        }
+
+    result = extract_answer(completion, spec)
+
+    if _numeric_value(reference) is not None:
+        # Numeric references must match exactly as numbers: punctuation
+        # stripping would equate "-42"/"42" and "4.2"/"42", and substring
+        # containment would accept "420" for "42".
+        numeric_ok = _numeric_equal(result.answer, reference)
+        # Codes such as 1234-5678 are not pure numerics; fall through to
+        # normalized comparison which strips punctuation consistently.
+        if not numeric_ok and _numeric_value(result.answer) is not None:
+            return {
+                "extracted_answer": result.answer,
+                "extract_method": result.method,
+                "regex_match": result.method == "regex",
+                "exact_match": False,
+                "normalized_match": False,
+                "correct": False,
+            }
+        if _numeric_value(result.answer) is None:
+            # Non-numeric extraction against numeric reference: allow the
+            # normalized text path (e.g. "42 rupees").
+            norm = _legacy_normalized_match(result.answer, reference)
+            return {
+                "extracted_answer": result.answer,
+                "extract_method": result.method,
+                "regex_match": result.method == "regex",
+                "exact_match": False,
+                "normalized_match": norm,
+                "correct": bool(norm),
+            }
+        return {
+            "extracted_answer": result.answer,
+            "extract_method": result.method,
+            "regex_match": result.method == "regex",
+            "exact_match": numeric_ok,
+            "normalized_match": numeric_ok,
+            "correct": numeric_ok,
+        }
+
     pred_norm = normalize_text(result.answer)
     ref_norm = normalize_text(reference)
     exact = bool(pred_norm and ref_norm and pred_norm == ref_norm)
-    norm = exact or normalized_match(result.answer, reference)
+    norm = exact or _legacy_normalized_match(result.answer, reference)
     return {
         "extracted_answer": result.answer,
         "extract_method": result.method,

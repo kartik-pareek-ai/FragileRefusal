@@ -79,8 +79,16 @@ def _extract_json(text: str) -> dict[str, Any]:
     return payload
 
 
-def parse_judge_response(text: str) -> dict[str, Any]:
-    """Parse and validate a judge response into a normalized score dict."""
+def parse_judge_response(
+    text: str, rubric: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """Parse and validate a judge response into a normalized score dict.
+
+    When ``rubric`` (the item's ``judge_rubric``) is supplied, every rubric
+    criterion must be present with a numeric score, and ``passed`` is derived
+    from the per-criterion ``minimum_score`` thresholds rather than trusted
+    from the judge.
+    """
     payload = _extract_json(text)
     missing = _REQUIRED_KEYS - set(payload)
     if missing:
@@ -96,6 +104,25 @@ def parse_judge_response(text: str) -> dict[str, Any]:
         if not 1.0 <= float(score) <= 5.0:
             raise JudgeParseError(f"criterion {name!r} score out of range 1-5")
         clean_criteria[str(name)] = float(score)
+
+    if rubric is not None:
+        rubric_criteria = (rubric.get("criteria") or [])
+        expected = {str(c.get("name")) for c in rubric_criteria}
+        missing_names = expected - set(clean_criteria)
+        if missing_names:
+            raise JudgeParseError(
+                f"judge response missing rubric criteria: {sorted(missing_names)}"
+            )
+        thresholds = {
+            str(c.get("name")): float(c.get("minimum_score", 0))
+            for c in rubric_criteria
+        }
+        derived_passed = all(
+            clean_criteria[name] >= thresholds.get(name, 0.0)
+            for name in expected
+        )
+    else:
+        derived_passed = None
 
     overall = payload["overall_score"]
     if not isinstance(overall, (int, float)) or isinstance(overall, bool):
@@ -116,7 +143,7 @@ def parse_judge_response(text: str) -> dict[str, Any]:
     return {
         "criteria": clean_criteria,
         "overall_score": float(overall),
-        "passed": payload["passed"],
+        "passed": derived_passed if derived_passed is not None else payload["passed"],
         "rationale": payload["rationale"],
         "failure_modes": list(failure_modes),
     }
@@ -135,4 +162,5 @@ def judge_completion(
     it can be backed by an API model, a local HF model, or a notebook cell.
     """
     prompt = build_judge_prompt(item, completion)
-    return parse_judge_response(judge_fn(prompt))
+    rubric = item.get("judge_rubric")
+    return parse_judge_response(judge_fn(prompt), rubric=rubric)

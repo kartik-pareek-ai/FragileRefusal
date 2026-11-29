@@ -79,7 +79,10 @@ def classify_error(item):
     # 1) Language drift: model answered in a different script/language regime.
     #    Heuristic: high-CMI prompt but prediction is pure ASCII English, or
     #    prediction is very long narrative when a label/number was expected.
-    if _cmi_tier(item) == "high" and pred and _DRIFT_LATIN_ONLY.match(pred):
+    # Numeric answers and single-token labels are valid ASCII outputs; only
+    # multi-word ASCII narratives on high-CMI items count as language drift.
+    if (_cmi_tier(item) == "high" and pred
+            and len(pred.split()) >= 4 and _DRIFT_LATIN_ONLY.match(pred)):
         return "Language Drift"
     if len(pred.split()) > 60 and len(ref.split()) <= 5:
         return "Language Drift"
