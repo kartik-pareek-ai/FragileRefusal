@@ -67,15 +67,28 @@ _DRIFT_LATIN_ONLY = re.compile(r"^[\x00-\x7F\s]+$")  # pure ASCII => likely Engl
 
 try:
     from metrics.cmi import HINDI_LEXICON as _HINDI_LEXICON
+    from metrics.cmi import NEUTRAL_TOKENS as _NEUTRAL_TOKENS
 except Exception:  # pragma: no cover - standalone fallback
-    _HINDI_LEXICON = frozenset()
+    try:
+        from src.metrics.cmi import HINDI_LEXICON as _HINDI_LEXICON
+        from src.metrics.cmi import NEUTRAL_TOKENS as _NEUTRAL_TOKENS
+    except Exception:
+        _HINDI_LEXICON = frozenset()
+        _NEUTRAL_TOKENS = frozenset()
 
 _WORD_RE = re.compile(r"[A-Za-z]+")
 
 
 def _has_hindi_words(text):
-    """True if the text contains Romanized-Hindi lexicon words."""
-    return any(w.lower() in _HINDI_LEXICON for w in _WORD_RE.findall(text or ""))
+    """True if the text contains unambiguous Romanized-Hindi lexicon words.
+
+    Neutral/ambiguous tokens (e.g. ``main``) are excluded so English
+    sentences that happen to contain them are not treated as Hindi.
+    """
+    return any(
+        w.lower() in _HINDI_LEXICON and w.lower() not in _NEUTRAL_TOKENS
+        for w in _WORD_RE.findall(text or "")
+    )
 
 
 def _numbers(text):

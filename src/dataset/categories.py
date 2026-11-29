@@ -113,7 +113,7 @@ def _code_extractor() -> dict[str, str]:
         "group": "answer",
         "flags": "i",
         "fallback": "pattern",
-        "fallback_pattern": r"\b\d{4}-\d{4}\b(?!-?[\w/])",
+        "fallback_pattern": r"(?<![\w/-])\d{4}-\d{4}(?!-?[\w/])",
         "fallback_flags": "i",
     }
 

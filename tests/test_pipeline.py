@@ -13,6 +13,7 @@ Run:  python -m unittest discover -s tests -v
 
 import json
 import os
+import subprocess
 import sys
 import unittest
 
@@ -154,6 +155,38 @@ class TestErrorClassifier(unittest.TestCase):
         # high-CMI ascii-only prediction -> language drift
         r2 = self._item(cmi_tier="high", predicted_answer="The answer is four.")
         self.assertEqual(error_analysis.classify_error(r2), "Language Drift")
+
+    def test_romanized_hindi_prediction_is_not_language_drift(self):
+        sys.path.insert(0, os.path.join(ROOT, "src"))
+        import error_analysis  # noqa: E402
+        # Romanized-Hindi words exempt the prediction from drift heuristics,
+        # so the numeric mismatch reaches the hallucination branch.
+        r = self._item(cmi_tier="high", predicted_answer="mera jawab hai 43",
+                       reference_answer="42")
+        self.assertEqual(error_analysis.classify_error(r),
+                         "Entity/Number Hallucination")
+
+    def test_neutral_english_word_does_not_count_as_hindi(self):
+        sys.path.insert(0, os.path.join(ROOT, "src"))
+        import error_analysis  # noqa: E402
+        # "main" is in the Hindi lexicon but is a neutral/ambiguous token, so
+        # this English sentence must still classify as language drift.
+        r = self._item(cmi_tier="high", predicted_answer="The main answer is 43",
+                       reference_answer="42")
+        self.assertEqual(error_analysis.classify_error(r), "Language Drift")
+
+    def test_error_analysis_importable_from_repo_root(self):
+        # Importing as src.error_analysis (repo root on sys.path) must still
+        # populate the Hindi lexicon via the src.metrics fallback.
+        code = (
+            "import src.error_analysis as ea; "
+            "assert ea._HINDI_LEXICON, 'empty lexicon'; "
+            "assert ea._has_hindi_words('mera jawab hai'), 'lexicon miss'"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code], cwd=ROOT,
+            capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
 if __name__ == "__main__":

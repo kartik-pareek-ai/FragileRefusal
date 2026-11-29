@@ -49,7 +49,7 @@ class TestDeterministicExtractors(unittest.TestCase):
                 "group": "answer",
                 "flags": "i",
                 "fallback": "pattern",
-                "fallback_pattern": r"\b\d{4}-\d{4}\b(?!-?[\w/])",
+                "fallback_pattern": r"(?<![\w/-])\d{4}-\d{4}(?!-?[\w/])",
                 "fallback_flags": "i",
             },
         }
@@ -64,6 +64,7 @@ class TestDeterministicExtractors(unittest.TestCase):
         self.assertFalse(deterministic_score(item, "ANSWER: 1035-7396-9999")["correct"])
         self.assertFalse(deterministic_score(item, "ANSWER: 1035-7396-extra")["correct"])
         self.assertFalse(deterministic_score(item, "ANSWER: 1035-7396/9")["correct"])
+        self.assertFalse(deterministic_score(item, "ANSWER: 9999-1035-7396")["correct"])
 
     def test_unformatted_code_with_trailing_text_is_correct(self):
         item = self._code_item()
