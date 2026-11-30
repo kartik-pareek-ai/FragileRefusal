@@ -1,4 +1,4 @@
-"""Pure-Python scoring utilities for Hinglish-LLM-Bench.
+"""Pure-Python scoring utilities for FragileRefusal.
 
 This module intentionally has NO heavy dependencies (torch/transformers) so it
 can be imported and unit-tested on CPU-only machines. `src/evaluate.py` uses

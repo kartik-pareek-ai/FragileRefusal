@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate data/hinglish_bench_150.jsonl for Hinglish-LLM-Bench.
+"""Generate data/hinglish_bench_150.jsonl for FragileRefusal.
 
 Produces exactly 150 evaluation items:
   - 3 task categories x 50 items each:

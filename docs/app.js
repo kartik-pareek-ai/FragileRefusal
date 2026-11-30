@@ -1,4 +1,4 @@
-/* Hinglish-LLM-Bench dashboard.
+/* FragileRefusal dashboard.
  * Zero-backend: loads results/eval_results.json + summary_metrics.csv
  * relative to this file. Configure RESULTS_BASE if the dashboard is hosted
  * somewhere the results/ folder is not a sibling of docs/. */

@@ -1,4 +1,4 @@
-"""Dataset record schema and shared constants for Hinglish-LLM-Bench."""
+"""Dataset record schema and shared constants for FragileRefusal."""
 
 from __future__ import annotations
 

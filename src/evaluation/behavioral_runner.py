@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Groq-API behavioral runner for Hinglish-LLM-Bench.
+"""Groq-API behavioral runner for FragileRefusal.
 
 Runs the parallel bench (or legacy bench) against Groq-hosted chat models
 using only the Python standard library, so it works on CPU-only machines and
