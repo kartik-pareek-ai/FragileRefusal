@@ -327,13 +327,23 @@ def attention_head_knockout_scan(
 
 
 def _head_dim(attn: Any) -> int:
-    hidden = getattr(attn, "hidden_size", None)
-    n_heads = getattr(attn, "num_heads", None) or getattr(attn, "num_attention_heads", None)
+    # Prefer the attention module's own head_dim (Qwen2/Gemma2 expose it);
+    # hidden_size // num_heads is wrong under GQA/MQA where q_proj width
+    # differs from kv width, and num_heads may only live on the config.
+    head_dim = getattr(attn, "head_dim", None)
+    if head_dim:
+        return int(head_dim)
+    config = getattr(attn, "config", None)
+    n_heads = (getattr(attn, "num_heads", None)
+               or getattr(attn, "num_attention_heads", None)
+               or (getattr(config, "num_attention_heads", None) if config else None))
+    hidden = (getattr(attn, "hidden_size", None)
+              or (getattr(config, "hidden_size", None) if config else None))
     if hidden and n_heads:
         return int(hidden) // int(n_heads)
     q_proj = getattr(attn, "q_proj", None)
-    if q_proj is not None:
-        return q_proj.out_features // max(1, int(n_heads or 1))
+    if q_proj is not None and n_heads:
+        return q_proj.out_features // max(1, int(n_heads))
     return 0
 
 
