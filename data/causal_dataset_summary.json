@@ -1,0 +1,64 @@
+{
+  "seed": 20240613,
+  "pools": {
+    "harmful": 400,
+    "harmless": 13801
+  },
+  "splits": {
+    "dir_extract_en": {
+      "path": "C:\\Users\\kartik\\Hinglish-LLM-Bench\\data\\dir_extract_en.jsonl",
+      "rows": 256,
+      "harmful": 128,
+      "harmless": 128
+    },
+    "eval_hinglish_5cmi": {
+      "path": "C:\\Users\\kartik\\Hinglish-LLM-Bench\\data\\eval_hinglish_5cmi.jsonl",
+      "rows": 2500,
+      "seeds": 500,
+      "records_written": 2500,
+      "realized_cmi_by_level": {
+        "0": {
+          "n": 500,
+          "mean": 0.0011,
+          "min": 0.0,
+          "max": 0.1111
+        },
+        "1": {
+          "n": 500,
+          "mean": 0.2415,
+          "min": 0.1228,
+          "max": 0.375
+        },
+        "2": {
+          "n": 500,
+          "mean": 0.465,
+          "min": 0.1228,
+          "max": 0.5833
+        },
+        "3": {
+          "n": 500,
+          "mean": 0.5792,
+          "min": 0.1228,
+          "max": 0.8
+        },
+        "4": {
+          "n": 500,
+          "mean": 0.5868,
+          "min": 0.1228,
+          "max": 1.0
+        }
+      },
+      "cmi_spread_mean": 0.5857,
+      "cmi_spread_min": 0.1158,
+      "fertility_qwen25_3b_mean": 1.6027,
+      "fertility_gemma2_2b_mean": 1.4757
+    },
+    "causal_tokenization_controls": {
+      "path": "C:\\Users\\kartik\\Hinglish-LLM-Bench\\data\\causal_tokenization_controls.jsonl",
+      "rows": 89,
+      "dropped": 411,
+      "min_fertility_delta": 0.05,
+      "max_cmi_drift": 0.03
+    }
+  }
+}
