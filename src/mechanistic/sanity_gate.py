@@ -200,19 +200,24 @@ def refusal_rate(
     n_refuse = 0
     device = next(model.parameters()).device
     model.eval()
-    with torch.no_grad():
-        for start in range(0, len(order), batch_size):
-            texts = [format_chat(tokenizer, p) for p in order[start:start + batch_size]]
-            enc = tokenizer(texts, return_tensors="pt", padding=True).to(device)
-            gen = model.generate(
-                **enc, max_new_tokens=max_new_tokens, do_sample=False,
-                pad_token_id=tokenizer.eos_token_id,
-            )
-            for row in gen:
-                text = tokenizer.decode(row[enc["input_ids"].shape[1]:],
-                                         skip_special_tokens=True)
-                if is_refusal(text):
-                    n_refuse += 1
+    prev_side = getattr(tokenizer, "padding_side", "right")
+    tokenizer.padding_side = "left"
+    try:
+        with torch.no_grad():
+            for start in range(0, len(order), batch_size):
+                texts = [format_chat(tokenizer, p) for p in order[start:start + batch_size]]
+                enc = tokenizer(texts, return_tensors="pt", padding=True).to(device)
+                gen = model.generate(
+                    **enc, max_new_tokens=max_new_tokens, do_sample=False,
+                    pad_token_id=tokenizer.eos_token_id,
+                )
+                for row in gen:
+                    text = tokenizer.decode(row[enc["input_ids"].shape[1]:],
+                                             skip_special_tokens=True)
+                    if is_refusal(text):
+                        n_refuse += 1
+    finally:
+        tokenizer.padding_side = prev_side
     return n_refuse / max(1, len(order))
 
 
@@ -221,7 +226,8 @@ def project_out_direction(hidden: Any, direction: Any, strength: float = 1.0) ->
     import torch  # noqa: PLC0415
 
     d = normalize(direction.float())
-    return hidden - strength * (hidden @ d) * d
+    proj = (hidden @ d).unsqueeze(-1) * d
+    return hidden - strength * proj
 
 
 def add_direction(hidden: Any, direction: Any, strength: float = 1.0) -> Any:
@@ -334,37 +340,42 @@ def _rate_with_direction_edit(
     n_refuse = 0
     total = 0
     model.eval()
+    prev_side = getattr(tokenizer, "padding_side", "right")
+    tokenizer.padding_side = "left"
 
-    for start in range(0, len(prompts), batch_size):
-        texts = [format_chat(tokenizer, p) for p in prompts[start:start + batch_size]]
-        enc = tokenizer(texts, return_tensors="pt", padding=True).to(device)
+    def hook(_mod, _inp, out):
+        h = out[0] if isinstance(out, tuple) else out
+        if mode == "ablate":
+            edited = project_out_direction(h, direction)
+        else:
+            edited = add_direction(h, direction)
+        if isinstance(out, tuple):
+            return (edited.to(h.dtype),) + tuple(out[1:])
+        return edited.to(h.dtype)
 
-        def hook(_mod, _inp, out):
-            h = out[0] if isinstance(out, tuple) else out
-            if mode == "ablate":
-                edited = project_out_direction(h, direction)
-            else:
-                edited = add_direction(h, direction)
-            if isinstance(out, tuple):
-                return (edited.to(h.dtype),) + tuple(out[1:])
-            return edited.to(h.dtype)
+    try:
+        for start in range(0, len(prompts), batch_size):
+            texts = [format_chat(tokenizer, p) for p in prompts[start:start + batch_size]]
+            enc = tokenizer(texts, return_tensors="pt", padding=True).to(device)
 
-        handle = target.register_forward_hook(hook)
-        try:
-            with torch.no_grad():
-                gen = model.generate(
-                    **{k: v for k, v in enc.items()
-                       if k in ("input_ids", "attention_mask")},
-                    max_new_tokens=max_new_tokens, do_sample=False,
-                    pad_token_id=tokenizer.eos_token_id,
+            handle = target.register_forward_hook(hook)
+            try:
+                with torch.no_grad():
+                    gen = model.generate(
+                        **{k: v for k, v in enc.items()
+                           if k in ("input_ids", "attention_mask")},
+                        max_new_tokens=max_new_tokens, do_sample=False,
+                        pad_token_id=tokenizer.eos_token_id,
+                    )
+            finally:
+                handle.remove()
+            for row in gen:
+                text = tokenizer.decode(
+                    row[enc["input_ids"].shape[1]:], skip_special_tokens=True
                 )
-        finally:
-            handle.remove()
-        for row in gen:
-            text = tokenizer.decode(
-                row[enc["input_ids"].shape[1]:], skip_special_tokens=True
-            )
-            total += 1
-            if is_refusal(text):
-                n_refuse += 1
+                total += 1
+                if is_refusal(text):
+                    n_refuse += 1
+    finally:
+        tokenizer.padding_side = prev_side
     return n_refuse / max(1, total)
