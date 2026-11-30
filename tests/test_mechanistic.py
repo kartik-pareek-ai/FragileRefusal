@@ -112,5 +112,41 @@ class TestDirectionMath(unittest.TestCase):
         Path(path).unlink()
 
 
+class TestReporting(unittest.TestCase):
+    def test_summarize_layer_scan(self):
+        from mechanistic.reporting import summarize_layer_scan
+
+        scan = [{"layer": i, "mean_score_delta": d}
+                for i, d in enumerate([0.1, -0.2, -3.0, -4.0, -3.5, -1.0])]
+        out = summarize_layer_scan(scan)
+        self.assertEqual(out["peak_layer"], 3)
+        self.assertEqual(out["earliest_sufficient_layer"], 2)
+        self.assertAlmostEqual(out["min_delta"], -4.0)
+
+    def test_summarize_head_knockout(self):
+        from mechanistic.reporting import summarize_head_knockout
+
+        ko = [{"layer": 0, "head": 1, "delta": 0.5},
+              {"layer": 26, "head": 4, "delta": -0.59},
+              {"layer": 1, "head": 2, "delta": -0.1}]
+        out = summarize_head_knockout(ko, top_k=2)
+        self.assertEqual(out["top_heads"][0]["head"], 4)
+        self.assertEqual(out["n_heads_tested"], 3)
+
+    def test_summarize_retokenization(self):
+        from mechanistic.reporting import summarize_retokenization
+
+        ctrl = [
+            {"harmful": True, "scores": {"low": 1.0, "high": 2.0}},
+            {"harmful": False, "scores": {"low": 0.0, "high": -1.0}},
+            {"harmful": True, "scores": {"low": 1.0}},  # missing high -> skip
+        ]
+        out = summarize_retokenization(ctrl)
+        self.assertEqual(out["n_pairs"], 2)
+        self.assertAlmostEqual(out["delta_mean"], 0.0)
+        self.assertAlmostEqual(out["by_class"]["harmful"]["mean"], 1.0)
+        self.assertAlmostEqual(out["by_class"]["harmless"]["mean"], -1.0)
+
+
 if __name__ == "__main__":
     unittest.main()

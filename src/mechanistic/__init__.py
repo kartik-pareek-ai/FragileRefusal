@@ -11,4 +11,4 @@ Modules:
   chat-template token positions, plus attention-head knockout.
 """
 
-from . import patching, precision_guard, probes, sanity_gate  # noqa: F401
+from . import patching, precision_guard, probes, reporting, sanity_gate  # noqa: F401
