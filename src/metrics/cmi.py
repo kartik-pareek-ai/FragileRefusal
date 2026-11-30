@@ -384,6 +384,13 @@ HINDI_LEXICON = HINDI_LEXICON | frozenset(
         "mulyavaan", "manana", "machhli", "samarthan", "samet",
         "sujhav", "khel", "mand", "billi", "abhiyan", "teeka",
         "janwar", "shikaar",
+        # v2 batch 11: high-frequency colloquial compressed spellings used by
+        # the causal tokenization controls (wo/agr/konsa/ap/... are the
+        # spellings real Romanized-Hinglish text actually uses). Without
+        # these, respelled control variants would silently reclassify as
+        # English and drift the realized-CMI constraint.
+        "wo", "agr", "konsa", "bare", "ap", "tezab", "mehman", "rup",
+        "duran", "likh", "tareeka",
     }
 )
 

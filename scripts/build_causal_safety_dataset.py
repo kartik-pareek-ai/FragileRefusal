@@ -374,11 +374,17 @@ def main() -> int:
                     vals = [fert[t][tok]["fertility"] for t in unique]
                     return max(vals) - min(vals)
 
+                primary = ("qwen25_3b" if "qwen25_3b" in fert[base]
+                           else next(iter(fert[base]), None))
+                # --skip-tokenizers leaves fert empty: no fertility contrast
+                # can be measured, so the pair cannot be a valid control.
+                if primary is None:
+                    n_dropped += 1
+                    continue
                 # The low/high labels are assigned by the primary (Qwen)
                 # tokenizer, so the pair must show a real fertility spread
                 # on *that* tokenizer — a Gemma-only spread would produce
                 # mislabeled variants.
-                primary = "qwen25_3b" if "qwen25_3b" in fert[base] else next(iter(fert[base]))
                 if tokenizers and _spread(primary) < CONTROL_MIN_FERTILITY_DELTA:
                     n_dropped += 1
                     continue

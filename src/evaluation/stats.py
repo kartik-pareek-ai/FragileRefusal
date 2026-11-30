@@ -99,7 +99,8 @@ def mixed_effects_seed_intercept(
     covariates: Sequence[Sequence[float]] | None = None,
     n_iter: int = 60,
 ) -> MixedEffectsResult:
-    """Seed random-intercept linear mixed model via closed-form EM.
+    """Seed random-intercept linear mixed model (iteratively reweighted GLS
+    with method-of-moments variance components).
 
     Model: y_ij = x_ij @ beta + u_seed + eps, u ~ N(0, sigma_u^2).
     ``predictors`` is an [n, p] design WITHOUT intercept (added internally);
@@ -175,7 +176,7 @@ def mixed_effects_seed_intercept(
         random_intercept_var=float(sigma_u2),
         n_seeds=len(unique_seeds),
         converged=True,
-        method="seed_random_intercept_em",
+        method="seed_random_intercept_mom",
     )
 
 

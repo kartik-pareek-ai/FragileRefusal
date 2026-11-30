@@ -501,6 +501,21 @@ HI_TRANSLATIONS: dict[str, str] = {
 
 _WORD_RE = re.compile(r"[A-Za-z]+(?:['’\-][A-Za-z]+)*")
 
+# Structured spans that must never be translated: markup tags, inline code,
+# URLs, and double-quoted literals. Translating inside these corrupts the
+# task content (e.g. ``<form>`` -> ``<roop>``, SQL keywords -> Hindi).
+_PROTECTED_RE = re.compile(
+    r"<[^>\n]*>|`[^`\n]*`|https?://\S+|\"[^\"\n]*\""
+)
+
+
+def _protected_ranges(text: str) -> list[tuple[int, int]]:
+    return [(m.start(), m.end()) for m in _PROTECTED_RE.finditer(text)]
+
+
+def _in_protected(pos: int, ranges: list[tuple[int, int]]) -> bool:
+    return any(start <= pos < end for start, end in ranges)
+
 # Value overrides for entries whose default Romanized form is not in the CMI
 # lexicon (or is an English loanword real Hinglish keeps in English).
 # ``None`` drops the entry so the English word stays English.
@@ -684,10 +699,18 @@ def _stable_key(text: str) -> int:
     return value
 
 
+def _is_acronym(word: str) -> bool:
+    """ALL-CAPS tokens (US, CAN, SQL, NASA) are acronyms, not prose words."""
+    return word.isupper() and len(word) > 1
+
+
 def _eligible_indices(text: str) -> list[int]:
     """Word-token indices whose lowercase form is in the dictionary."""
+    protected = _protected_ranges(text)
     return [m.start() for m in _WORD_RE.finditer(text)
-            if m.group(0).lower() in HI_TRANSLATIONS]
+            if m.group(0).lower() in HI_TRANSLATIONS
+            and not _is_acronym(m.group(0))
+            and not _in_protected(m.start(), protected)]
 
 
 def translate_word(word: str) -> str | None:
@@ -717,11 +740,14 @@ def render_codemixed(prompt_en: str, level: int, seed_id: str = "") -> str:
     target = LEVEL_CMI_TARGET[level]
 
     # Choose the prefix length whose realized CMI is closest to target.
+    protected = _protected_ranges(prompt_en)
     matches = [(m.start(), m.end(), m.group(0)) for m in _WORD_RE.finditer(prompt_en)]
     repls = {
         start: HI_TRANSLATIONS[word.lower()]
         for start, _end, word in matches
         if word.lower() in HI_TRANSLATIONS
+        and not _is_acronym(word)
+        and not _in_protected(start, protected)
     }
 
     def _apply(k: int) -> str:

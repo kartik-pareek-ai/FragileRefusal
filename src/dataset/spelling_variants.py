@@ -76,6 +76,14 @@ EXPANDED_SPELLINGS: dict[str, str] = {
     "wesa": "waisa", "wesi": "waisi", "wese": "waise",
     "esa": "aise", "esi": "aisi", "ese": "aise",
     "sara": "saara", "sare": "saare", "bahot": "bahut",
+    # high-frequency function-word compressed spellings (attested informal
+    # Romanized Hinglish); all forms are in the versioned Hindi lexicon so
+    # respelling preserves measured CMI.
+    "wo": "woh", "agr": "agar", "konsa": "kaunsa", "bare": "baare",
+    "ap": "aap", "tezab": "tezaab", "mehman": "mehmaan", "rup": "roop",
+    "duran": "dauran", "likh": "likho", "ye": "yeh",
+    # lengthened alternants (more subword tokens at equal CMI)
+    "tarika": "tareeka",
 }
 
 # Drop self-maps and digit-suffixed accidental duplicates defensively.
