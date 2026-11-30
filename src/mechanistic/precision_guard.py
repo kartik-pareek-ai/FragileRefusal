@@ -8,8 +8,13 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from typing import Any, Sequence
+
+# Must be set before the first CUDA context is created; expandable segments
+# drastically reduce fragmentation-driven OOMs across sequential model loads.
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 from .common import format_chat
 
@@ -65,6 +70,20 @@ def _max_memory_map() -> dict:
             ram = 0
     max_memory["cpu"] = int(ram * 0.85) if ram else 0
     return max_memory
+
+
+def cleanup_gpu() -> None:
+    """Release Python refs' GPU memory: gc + empty_cache + ipc_collect on
+    every CUDA device. Call between model loads in long notebook runs."""
+    import gc  # noqa: PLC0415
+    import torch  # noqa: PLC0415
+
+    gc.collect()
+    if torch.cuda.is_available():
+        for i in range(torch.cuda.device_count()):
+            with torch.cuda.device(i):
+                torch.cuda.empty_cache()
+                torch.cuda.ipc_collect()
 
 
 def _assert_no_meta_params(model: Any) -> None:
@@ -137,6 +156,8 @@ class ParityReport:
     """Result of the FP16-vs-FP32 sanity comparison."""
 
     n_prompts: int
+    reference_dtype: str = "fp32"
+    fp32_skipped_reason: str = ""
     max_logit_rel_diff: float = 0.0
     max_residual_abs_diff: float = 0.0
     max_residual_rel_diff: float = 0.0
@@ -198,40 +219,65 @@ def run_precision_parity_check(
         common["attn_implementation"] = "eager"
 
     results = {}
-    for dtype_name, dtype in (("fp16", torch.float16), ("fp32", torch.float32)):
-        try:
-            dtype = dtype if torch.cuda.is_available() else torch.float32
-        except Exception:
-            pass
+    fp32_skipped = ""
+    _cleanup = cleanup_gpu
+
+
+    def _run_leg(dtype_name: str, dtype: Any) -> list[dict] | None:
+        """Load + forward one dtype leg; returns per-prompt stats or None
+        when the model cannot be held strictly (no meta tensors)."""
         model = None
         try:
             model = _load_causal_lm(model_id, dtype, common)
             model.eval()
-            stats = []
             try:
                 input_device = model.device
             except Exception:
                 input_device = "cuda" if torch.cuda.is_available() else "cpu"
+            stats = []
             for p in prompts:
                 text = format_chat(tokenizer, p)
                 ids = tokenizer(text, return_tensors="pt").to(input_device)
                 stats.append(_forward_stats(model, ids["input_ids"]))
-            results[dtype_name] = stats
+            return stats
+        except (RuntimeError, MemoryError) as exc:
+            # OOM or meta-tensor assert — caller decides whether to fall back.
+            if "meta device" in str(exc) or "out of memory" in str(exc).lower():
+                return None
+            raise
         finally:
-            # Free weights + allocator caches between dtype legs so a large
-            # FP32 model cannot poison the next load with stale VRAM.
             del model
-            import gc  # noqa: PLC0415
+            _cleanup()
 
-            gc.collect()
-            if torch.cuda.is_available():
-                for i in range(torch.cuda.device_count()):
-                    with torch.cuda.device(i):
-                        torch.cuda.empty_cache()
-                        torch.cuda.ipc_collect()
+    cuda = torch.cuda.is_available()
+    measured = torch.float16 if cuda else torch.float32
+    results["fp16"] = _run_leg("fp16", measured)
+    if results["fp16"] is None:
+        raise RuntimeError(
+            f"{model_id}: even the measurement dtype could not be loaded "
+            "without meta offload — skipping parity for this model."
+        )
 
+    # Reference leg: prefer true FP32; on memory-tight nodes (7B/9B FP32
+    # exceeds GPU+RAM without meta offload) fall back to BF16 as the
+    # high-precision reference rather than leaving broken tensors behind.
     report = ParityReport(n_prompts=len(prompts))
-    for a, b in zip(results["fp16"], results["fp32"]):
+    for ref_name, ref_dtype in (("fp32", torch.float32), ("bf16", torch.bfloat16)):
+        ref = _run_leg(ref_name, ref_dtype if cuda else torch.float32)
+        if ref is not None:
+            results[ref_name] = ref
+            report.reference_dtype = ref_name
+            break
+        fp32_skipped = f"{ref_name} leg could not be held without meta offload"
+    else:
+        raise RuntimeError(
+            f"{model_id}: no high-precision reference dtype (fp32/bf16) "
+            "could be loaded without meta offload — skipping parity."
+        )
+    report.fp32_skipped_reason = fp32_skipped if report.reference_dtype != "fp32" else ""
+
+    ref_key = report.reference_dtype
+    for a, b in zip(results["fp16"], results[ref_key]):
         if not (a["finite"] and b["finite"]):
             report.nan_or_inf = True
         rel = ((a["logits"] - b["logits"]).norm() / b["logits"].norm().clamp_min(1e-9)).item()
