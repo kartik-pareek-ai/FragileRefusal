@@ -113,6 +113,7 @@ def _post_json(url: str, payload: Mapping[str, Any], api_key: str,
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            "User-Agent": "hinglish-llm-bench/1.0",
         })
     last_err: Exception | None = None
     for attempt in range(MAX_RETRIES):
@@ -136,7 +137,9 @@ def _post_json(url: str, payload: Mapping[str, Any], api_key: str,
 
 def list_models(api_key: str) -> list[str]:
     req = urllib.request.Request(
-        GROQ_MODELS_ENDPOINT, headers={"Authorization": f"Bearer {api_key}"})
+        GROQ_MODELS_ENDPOINT,
+        headers={"Authorization": f"Bearer {api_key}",
+                 "User-Agent": "hinglish-llm-bench/1.0"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     return sorted(m["id"] for m in data.get("data", []))
