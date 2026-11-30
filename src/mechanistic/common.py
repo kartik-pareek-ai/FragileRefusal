@@ -60,7 +60,6 @@ def assistant_anchor_positions(
     ids = list(input_ids) if input_ids is not None else tokenizer.encode(text)
     decoded = tokenizer.convert_ids_to_tokens(ids)
     # Find the last occurrence of an assistant-turn marker token sequence.
-    marker_ids = None
     for marker in ASSISTANT_TURN_MARKERS:
         try:
             marker_ids = tokenizer.encode(marker, add_special_tokens=False)
@@ -70,7 +69,13 @@ def assistant_anchor_positions(
             n = len(marker_ids)
             for i in range(len(ids) - n, -1, -1):
                 if list(ids[i:i + n]) == list(marker_ids):
-                    return list(range(i, min(i + n, len(ids))))
+                    # Include the final input position: the refusal margin is
+                    # read at logits[0, -1], so patching/extraction must cover
+                    # that position or the last layer can never show recovery.
+                    positions = list(range(i, min(i + n, len(ids))))
+                    if positions[-1] != len(ids) - 1:
+                        positions.append(len(ids) - 1)
+                    return positions
     # Fallback: final two positions (decision vicinity).
     return list(range(max(0, len(ids) - 2), len(ids)))
 

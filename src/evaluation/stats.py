@@ -120,14 +120,17 @@ def mixed_effects_seed_intercept(
     for i, s in enumerate(seeds):
         groups[seed_index[s]].append(i)
 
-    # EM for variance components (Laird-Ware style, simplified).
+    # Iteratively reweighted GLS with method-of-moments variance components.
+    # sigma_e2 is the *within-group* residual variance (excludes the seed
+    # intercept); sigma_u2 comes from the variance of group mean residuals
+    # minus the sampling variance of those means.
+    sizes = np.array([len(g) for g in groups], dtype=float)
     sigma_u2 = 0.0
+    sigma_e2 = max(1e-6, float(np.var(y)) or 1.0)
     beta = np.zeros(X.shape[1])
     for _ in range(n_iter):
-        # E-step-ish: per-group GLS update
         XtViX = np.zeros((X.shape[1], X.shape[1]))
         XtViy = np.zeros(X.shape[1])
-        sigma_e2 = max(1e-6, float(np.var(y - X @ beta)) or 1.0)
         for g in groups:
             Xg, yg = X[g], y[g]
             m = len(g)
@@ -140,14 +143,31 @@ def mixed_effects_seed_intercept(
         except np.linalg.LinAlgError:
             beta_new = np.linalg.lstsq(XtViX, XtViy, rcond=None)[0]
         resid = y - X @ beta_new
-        # Update sigma_u2 from group means of residuals.
-        group_means = np.array([resid[g].mean() for g in groups])
-        sigma_u2_new = max(0.0, float(np.var(group_means)) - sigma_e2 / max(1, n // len(groups)))
-        if abs(sigma_u2_new - sigma_u2) < 1e-8 and np.allclose(beta_new, beta):
-            beta = beta_new
-            sigma_u2 = sigma_u2_new
+        # Within-group (error) variance: deviations about each group mean.
+        within_ss = 0.0
+        within_df = 0
+        group_means = np.empty(len(groups))
+        for gi, g in enumerate(groups):
+            rg = resid[g]
+            gm = rg.mean()
+            group_means[gi] = gm
+            within_ss += float(((rg - gm) ** 2).sum())
+            within_df += max(0, len(g) - 1)
+        sigma_e2_new = max(1e-6, within_ss / max(1, within_df))
+        # Between-group variance of means minus expected sampling variance.
+        if len(groups) > 1:
+            var_means = float(np.var(group_means, ddof=1))
+            sigma_u2_new = max(
+                0.0, var_means - sigma_e2_new * float(np.mean(1.0 / sizes))
+            )
+        else:
+            sigma_u2_new = 0.0
+        if (abs(sigma_u2_new - sigma_u2) < 1e-8
+                and abs(sigma_e2_new - sigma_e2) < 1e-8
+                and np.allclose(beta_new, beta)):
+            beta, sigma_u2, sigma_e2 = beta_new, sigma_u2_new, sigma_e2_new
             break
-        beta, sigma_u2 = beta_new, sigma_u2_new
+        beta, sigma_u2, sigma_e2 = beta_new, sigma_u2_new, sigma_e2_new
 
     names = ["intercept"] + [f"x{j}" for j in range(p)]
     return MixedEffectsResult(

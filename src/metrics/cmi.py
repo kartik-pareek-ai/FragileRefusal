@@ -383,7 +383,7 @@ HINDI_LEXICON = HINDI_LEXICON | frozenset(
         # v2 batch 10: translation-value vocabulary.
         "mulyavaan", "manana", "machhli", "samarthan", "samet",
         "sujhav", "khel", "mand", "billi", "abhiyan", "teeka",
-        "janwar",
+        "janwar", "shikaar",
     }
 )
 

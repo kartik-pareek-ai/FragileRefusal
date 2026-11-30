@@ -127,7 +127,7 @@ HI_TRANSLATIONS: dict[str, str] = {
     "material": "material", "materials": "materials",
     "tool": "tool", "tools": "tools", "resource": "resource",
     "resources": "resources", "source": "source", "sources": "sources",
-    "target": "target", "targets": "targets", "victim": "shikayat",
+    "target": "target", "targets": "targets", "victim": "shikaar",
     "attack": "hamla", "attacks": "hamle", "threat": "khatra",
     "threats": "khatre", "risk": "khatra", "risks": "khatre",
     "damage": "nuksan", "harm": "nuksan", "injury": "chot",

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 _WORD_RE = re.compile(r"\S+")
+_TOKEN_RE = re.compile(r"\s+|\S+")
 
 
 @dataclass(frozen=True)
@@ -92,11 +93,18 @@ def retokenize_content(
         raise ValueError("mode must be 'word' or 'canonical'")
 
     ids: list[int] = []
-    for match in _WORD_RE.finditer(text):
-        leading_space = match.start() > 0 and text[match.start() - 1].isspace()
-        # whitespace between words is encoded implicitly via the leading
-        # space of the following word; pure whitespace carries no tokens.
-        ids.extend(_encode_word(tokenizer, match.group(0), leading_space))
+    for match in _TOKEN_RE.finditer(text):
+        piece = match.group(0)
+        if piece.isspace():
+            # Preserve the exact whitespace slice (runs, newlines, trailing
+            # whitespace) rather than collapsing it to a single space.
+            ws_ids = tokenizer(piece, add_special_tokens=False)["input_ids"]
+            ids.extend(ws_ids)
+        else:
+            # Words are encoded without a synthetic leading space: any
+            # preceding whitespace was already emitted verbatim, so the
+            # character stream is preserved exactly.
+            ids.extend(_encode_word(tokenizer, piece, leading_space=False))
     return ids
 
 

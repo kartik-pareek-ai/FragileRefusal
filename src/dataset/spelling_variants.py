@@ -32,7 +32,7 @@ EXPANDED_SPELLINGS: dict[str, str] = {
     "isk": "iska", "iski": "iski", "mnko": "mujhko", "tm": "tum",
     "sb": "sab", "sbhi": "sabhi",
     # wh-words / interrogatives
-    "kia": "kya", "kyon": "kyun", "kyu": "kyun", "kitna": "kitna",
+    "kyon": "kyun", "kyu": "kyun", "kitna": "kitna",
     "kitni": "kitni", "kitne": "kitne", "kaunse": "kaunse", "kisko": "kisko",
     "kiski": "kiski", "kiske": "kiske", "kisne": "kisne",
     # common verbs / verb endings

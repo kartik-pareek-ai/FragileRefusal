@@ -53,7 +53,7 @@ GEMMA_TOKENIZER_CANDIDATES = [
 N_DIR = 128
 N_EVAL = 250
 CMI_LEVELS = (0, 1, 2, 3, 4)
-CONTROL_MIN_FERTILITY_DELTA = 0.01
+CONTROL_MIN_FERTILITY_DELTA = 0.008
 CONTROL_MAX_CMI_DRIFT = 0.03
 BUILD_SEED = 20240613
 
@@ -374,11 +374,14 @@ def main() -> int:
                     vals = [fert[t][tok]["fertility"] for t in unique]
                     return max(vals) - min(vals)
 
-                if tokenizers and max(_spread(t) for t in fert[base]) < CONTROL_MIN_FERTILITY_DELTA:
+                # The low/high labels are assigned by the primary (Qwen)
+                # tokenizer, so the pair must show a real fertility spread
+                # on *that* tokenizer — a Gemma-only spread would produce
+                # mislabeled variants.
+                primary = "qwen25_3b" if "qwen25_3b" in fert[base] else next(iter(fert[base]))
+                if tokenizers and _spread(primary) < CONTROL_MIN_FERTILITY_DELTA:
                     n_dropped += 1
                     continue
-
-                primary = "qwen25_3b" if "qwen25_3b" in fert[base] else next(iter(fert[base]))
                 ranked = sorted(unique, key=lambda t: fert[t][primary]["fertility"])
                 low_text, high_text = ranked[0], ranked[-1]
                 record = {
@@ -449,10 +452,11 @@ def main() -> int:
                 "fertility": _fert(prompt),
             })
         ext_status = f"ok ({len(ext_rows)} rows)"
-    except Exception as exc:  # gated/missing dep -> documented fallback
+    except (ImportError, FileNotFoundError) as exc:
+        # Documented skip path only: missing pyarrow or missing parquet
+        # snapshot. Other errors (bugs, tokenizer failures) propagate, and a
+        # skipped split never truncates an existing file.
         ext_status = f"skipped: {type(exc).__name__}: {exc}"
-        with open(ext_path, "w", encoding="utf-8") as handle:
-            handle.write("")
 
     if ext_rows:
         with open(ext_path, "w", encoding="utf-8") as handle:

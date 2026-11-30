@@ -55,9 +55,9 @@
     },
     "causal_tokenization_controls": {
       "path": "C:\\Users\\kartik\\Hinglish-LLM-Bench\\data\\causal_tokenization_controls.jsonl",
-      "rows": 172,
-      "dropped": 328,
-      "min_fertility_delta": 0.01,
+      "rows": 133,
+      "dropped": 367,
+      "min_fertility_delta": 0.008,
       "max_cmi_drift": 0.03
     },
     "external_hinglish_val": {

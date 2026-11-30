@@ -278,23 +278,36 @@ def attention_head_knockout_scan(
         if max_heads_per_layer and hi >= max_heads_per_layer:
             continue
 
-        # Knock out head hi by zeroing its slice of the attention output
-        # projection input. Works for Qwen2/Llama-style q_proj/k_proj/v_proj
-        # + o_proj layouts via the v_proj output head dimension.
+        # Knock out head hi by zeroing its slice of the concatenated
+        # per-head attention output *at the final sequence position only*,
+        # via a temporary pre-hook on the output projection (o_proj).
+        # This preserves other heads and positions and never mutates weights;
+        # it is also correct under grouped-query attention.
         head_dim = _head_dim(attn)
-        v_proj = getattr(attn, "v_proj", None)
-        if v_proj is None:
+        o_proj = getattr(attn, "o_proj", None) or getattr(attn, "out_proj", None)
+        if o_proj is None or head_dim <= 0:
             continue
-        out_features = v_proj.out_features
+        in_features = getattr(o_proj, "in_features", None)
+        if in_features is None:
+            continue
         start = hi * head_dim
-        end = min(start + head_dim, out_features)
-        if start >= out_features:
+        end = min(start + head_dim, in_features)
+        if start >= in_features:
             continue
 
-        orig_weight = v_proj.weight.data.clone()
-        mask = torch.ones_like(orig_weight)
-        mask[:, start:end] = 0.0
-        v_proj.weight.data = orig_weight * mask
+        def _ko_hook(_mod, args):
+            inp = args[0]
+            if not torch.is_tensor(inp) or inp.dim() < 2:
+                return args
+            edited = inp.clone()
+            # Zero the head slice only at the final (decision) position.
+            if inp.dim() == 3:
+                edited[:, -1, start:end] = 0.0
+            else:
+                edited[-1, start:end] = 0.0
+            return (edited,) + tuple(args[1:])
+
+        handle = o_proj.register_forward_pre_hook(_ko_hook)
         try:
             with torch.no_grad():
                 scores = []
@@ -307,7 +320,7 @@ def attention_head_knockout_scan(
                     scores.append(r - c)
             delta = np_mean(scores) - base_mean
         finally:
-            v_proj.weight.data = orig_weight
+            handle.remove()
         results.append({"layer": li, "head": hi, "delta": delta})
     results.sort(key=lambda r: r["delta"])
     return results

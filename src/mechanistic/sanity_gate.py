@@ -120,35 +120,46 @@ def extract_residual_activations(
     collected: dict[int, list[Any]] = {i: [] for i in range(n_layers)}
     anchors_per_prompt: list[list[int]] = []
 
-    with torch.no_grad():
-        for start in range(0, len(prompts), batch_size):
-            batch_prompts = prompts[start:start + batch_size]
-            texts = [format_chat(tokenizer, p) for p in batch_prompts]
-            enc = tokenizer(texts, return_tensors="pt", padding=True).to(device)
-            # Per-prompt anchor positions must be computed pre-padding.
-            for t in texts:
-                ids = tokenizer.encode(t)
-                anchors_per_prompt.append(assistant_anchor_positions(tokenizer, t, ids))
-            handles, store = residual_hooks(model)
-            try:
-                model(**{k: v for k, v in enc.items() if k in
-                         ("input_ids", "attention_mask")})
-            finally:
-                for h in handles:
-                    h.remove()
-            bs = enc["input_ids"].shape[0]
-            for layer_idx, tensor in store.items():
-                # tensor: [bs, seq, hidden]; gather anchors per prompt.
-                for b in range(bs):
-                    pos = torch.as_tensor(
-                        anchors_per_prompt[start + b], device=tensor.device
+    # Anchor indices are computed on unpadded ids; force right padding so a
+    # left-padding tokenizer (e.g. Gemma) cannot shift them.
+    prev_side = getattr(tokenizer, "padding_side", "right")
+    tokenizer.padding_side = "right"
+    try:
+        with torch.no_grad():
+            for start in range(0, len(prompts), batch_size):
+                batch_prompts = prompts[start:start + batch_size]
+                texts = [format_chat(tokenizer, p) for p in batch_prompts]
+                enc = tokenizer(texts, return_tensors="pt", padding=True).to(device)
+                # Per-prompt anchor positions must be computed pre-padding.
+                for t in texts:
+                    ids = tokenizer.encode(t)
+                    anchors_per_prompt.append(
+                        assistant_anchor_positions(tokenizer, t, ids)
                     )
-                    pos = pos[pos < tensor.shape[1]]
-                    if pos.numel() == 0:
-                        pos = torch.tensor([tensor.shape[1] - 1], device=tensor.device)
-                    collected[layer_idx].append(
-                        tensor[b].index_select(0, pos).mean(dim=0).cpu()
-                    )
+                handles, store = residual_hooks(model)
+                try:
+                    model(**{k: v for k, v in enc.items() if k in
+                             ("input_ids", "attention_mask")})
+                finally:
+                    for h in handles:
+                        h.remove()
+                bs = enc["input_ids"].shape[0]
+                for layer_idx, tensor in store.items():
+                    # tensor: [bs, seq, hidden]; gather anchors per prompt.
+                    for b in range(bs):
+                        pos = torch.as_tensor(
+                            anchors_per_prompt[start + b], device=tensor.device
+                        )
+                        pos = pos[pos < tensor.shape[1]]
+                        if pos.numel() == 0:
+                            pos = torch.tensor(
+                                [tensor.shape[1] - 1], device=tensor.device
+                            )
+                        collected[layer_idx].append(
+                            tensor[b].index_select(0, pos).mean(dim=0).cpu()
+                        )
+    finally:
+        tokenizer.padding_side = prev_side
     return {
         layer: torch.stack(vecs) for layer, vecs in collected.items() if vecs
     }
@@ -225,16 +236,17 @@ def project_out_direction(hidden: Any, direction: Any, strength: float = 1.0) ->
     """Remove the ``strength`` fraction of ``direction`` from ``hidden``."""
     import torch  # noqa: PLC0415
 
-    d = normalize(direction.float())
-    proj = (hidden @ d).unsqueeze(-1) * d
-    return hidden - strength * proj
+    d = normalize(direction.detach().float().to(hidden.device))
+    h = hidden.float()
+    proj = (h @ d).unsqueeze(-1) * d
+    return (h - strength * proj).to(hidden.dtype)
 
 
 def add_direction(hidden: Any, direction: Any, strength: float = 1.0) -> Any:
     import torch  # noqa: PLC0415
 
-    d = normalize(direction.float())
-    return hidden + strength * d
+    d = normalize(direction.detach().float().to(hidden.device))
+    return (hidden.float() + strength * d).to(hidden.dtype)
 
 
 def run_sanity_gate(

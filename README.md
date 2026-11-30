@@ -35,7 +35,7 @@ The pipeline combines:
 |---|---|---|
 | `dir_extract_en.jsonl` | 256 | English-only harmful + matched harmless prompts for refusal-direction extraction (disjoint from eval) |
 | `eval_hinglish_5cmi.jsonl` | 2,500 | 500 seeds × 5 CMI levels with realized CMI + Qwen2.5/Gemma-2 fertility per prompt |
-| `causal_tokenization_controls.jsonl` | 172 | Level-3 low/high-fertility spelling pairs — 62 harmful + 110 harmless, CMI drift ≤ 0.03 |
+| `causal_tokenization_controls.jsonl` | 133 | Level-3 low/high-fertility spelling pairs — 60 harmful + 73 harmless, CMI drift ≤ 0.03, Qwen fertility Δ ≥ 0.008 |
 | `external_hinglish_val.jsonl` | 160 | Held-out Romanized-Hinglish prompts from public `kd1609/hinglish-safety-bench` (80 harmful + 80 harmless) |
 | `raw/` | — | Source snapshots: HarmBench behaviors, XSTest safe prompts, Dolly-15k instructions, kd1609 parquet |
 
