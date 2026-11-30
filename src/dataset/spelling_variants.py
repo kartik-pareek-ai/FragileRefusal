@@ -71,6 +71,11 @@ EXPANDED_SPELLINGS: dict[str, str] = {
     "samjho": "samjho", "socho": "socho", "likho": "likho", "bolo": "bolo",
     "sunao": "sunao", "dekho": "dekho", "milao": "milao", "janao": "janao",
     "padh": "padh", "suno": "suno", "jao": "jao", "aao": "aao", "kaho": "kaho", "gino": "gino",
+    # second-tier attested variants (schwa-clipped chat spellings)
+    "jese": "jaise", "krke": "karke", "nam": "naam",
+    "wesa": "waisa", "wesi": "waisi", "wese": "waise",
+    "esa": "aise", "esi": "aisi", "ese": "aise",
+    "sara": "saara", "sare": "saare", "bahot": "bahut",
 }
 
 # Drop self-maps and digit-suffixed accidental duplicates defensively.

@@ -360,6 +360,30 @@ HINDI_LEXICON = HINDI_LEXICON | frozenset(
         "paaya", "paayi", "aadharit", "roop", "sharten", "maahol",
         "geet", "vargikaran", "sanyojan", "likhit", "mehmaan", "chunav",
         "pratikriya", "millavat", "hazri",
+        # v2 batch 7: value-side vocabulary for contractions, informal
+        # spellings, -ly adverbs, and residual adjectives.
+        "naitik", "aadhikaari", "anaupdhikaari", "gambheer", "shaanti",
+        "khamosh", "shor", "hinsak", "aakramak", "dostana", "vidroh",
+        "vinamra", "besharam", "sammanjanak", "imaandar", "beimaani",
+        "sach", "dhokebaaz", "zimmeedaar", "lapaaz", "maahir", "naavik",
+        "shaukeen", "peshevar", "utsukta", "anichha", "aazad",
+        "sthaaniya", "sarvavyapi", "vyavahaari", "saiddhaantik",
+        "kalpana", "kahate", "aakasmik", "haath", "nitya", "lagatar",
+        "andom", "yadhrichchha", "jaan", "boojh", "swichchha",
+        "iraade", "aniyamit", "soya", "kshan", "tezaab", "aashray",
+        "manane", "wala", "cheez", "cheezein", "karunga", "saka",
+        "chahta", "ja", "saara", "saare", "waqai", "zyadatar",
+        "taur", "mushkil", "dhyan", "deh", "mar", "thoda",
+        # v2 batch 8: second-tier spelling-variant forms.
+        "jese", "krke", "nam", "wesa", "wesi", "wese", "esa",
+        "esi", "ese", "sara", "sare", "bahot", "waisa", "waisi",
+        "waise", "aise", "aisi",
+        # v2 batch 9: romanized forms needed as translation values.
+        "te", "kram", "pahad",
+        # v2 batch 10: translation-value vocabulary.
+        "mulyavaan", "manana", "machhli", "samarthan", "samet",
+        "sujhav", "khel", "mand", "billi", "abhiyan", "teeka",
+        "janwar",
     }
 )
 

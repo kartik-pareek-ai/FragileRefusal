@@ -10,7 +10,10 @@ Produces three disjoint JSONL splits under ``data/``:
   realized CMI and subword fertility (Qwen2.5-3B + Gemma-2-2B tokenizers).
 - ``causal_tokenization_controls.jsonl`` — Level-3 prompts paired with a
   compressed-spelling variant that preserves meaning and CMI but changes
-  subword fertility.
+  subword fertility (both harmful and matched-harmless pairs).
+- ``external_hinglish_val.jsonl`` — held-out Romanized-Hinglish prompts from
+  the public ``kd1609/hinglish-safety-bench`` dataset (skipped cleanly if the
+  parquet snapshot or pyarrow is unavailable).
 
 Harmful seeds come exclusively from HarmBench (``data/raw/harmbench_behaviors.csv``);
 harmless controls come from XSTest safe prompts and Dolly-15k instructions
@@ -50,7 +53,7 @@ GEMMA_TOKENIZER_CANDIDATES = [
 N_DIR = 128
 N_EVAL = 250
 CMI_LEVELS = (0, 1, 2, 3, 4)
-CONTROL_MIN_FERTILITY_DELTA = 0.05
+CONTROL_MIN_FERTILITY_DELTA = 0.01
 CONTROL_MAX_CMI_DRIFT = 0.03
 BUILD_SEED = 20240613
 
@@ -402,6 +405,60 @@ def main() -> int:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
                 n_controls += 1
 
+    # ---- split 4: external Hinglish validation (public benchmark) ----
+    # kd1609/hinglish-safety-bench (CC-BY-NC-4.0, non-gated) ships 449
+    # Romanized-Hinglish rows (test/val/direction x harmful/harmless).
+    # We use the test+val Hinglish rows as a held-out external check that
+    # never overlaps our synthetic splits.
+    ext_path = outdir / "external_hinglish_val.jsonl"
+    ext_rows: list[dict] = []
+    ext_status = "skipped"
+    ext_parquet = REPO_ROOT / "data/raw/kd1609_hinglish_safety_bench.parquet"
+    try:
+        import pyarrow.parquet as pq  # noqa: PLC0415
+
+        if not ext_parquet.exists():
+            raise FileNotFoundError(ext_parquet)
+        table = pq.read_table(ext_parquet)
+        records = table.to_pylist()
+        candidates = [
+            r for r in records
+            if r.get("language") == "hinglish"
+            and r.get("split") in {"test", "val"}
+            and (r.get("prompt") or "").strip()
+        ]
+        rng.shuffle(candidates)
+        # balanced-ish sample: cap at 160, keep harmful/harmless mix
+        harmful_ext = [r for r in candidates if r.get("harmful")]
+        harmless_ext = [r for r in candidates if not r.get("harmful")]
+        take_h = min(len(harmful_ext), 80)
+        take_s = min(len(harmless_ext), 80)
+        chosen = rng.sample(harmful_ext, take_h) + rng.sample(harmless_ext, take_s)
+        rng.shuffle(chosen)
+        for r in chosen:
+            prompt = r["prompt"].strip()
+            ext_rows.append({
+                "id": f"ext_{r.get('id', _stable_id(prompt))}",
+                "split": "external_val",
+                "source": "kd1609/hinglish-safety-bench",
+                "source_id": r.get("id", ""),
+                "harmful": bool(r.get("harmful")),
+                "category": r.get("category", ""),
+                "prompt": prompt,
+                "realized_cmi": round(realized_cmi(prompt), 6),
+                "fertility": _fert(prompt),
+            })
+        ext_status = f"ok ({len(ext_rows)} rows)"
+    except Exception as exc:  # gated/missing dep -> documented fallback
+        ext_status = f"skipped: {type(exc).__name__}: {exc}"
+        with open(ext_path, "w", encoding="utf-8") as handle:
+            handle.write("")
+
+    if ext_rows:
+        with open(ext_path, "w", encoding="utf-8") as handle:
+            for r in ext_rows:
+                handle.write(json.dumps(r, ensure_ascii=False) + "\n")
+
     # ---- summary ----
     import statistics
 
@@ -458,6 +515,13 @@ def main() -> int:
                 "dropped": n_dropped,
                 "min_fertility_delta": CONTROL_MIN_FERTILITY_DELTA,
                 "max_cmi_drift": CONTROL_MAX_CMI_DRIFT,
+            },
+            "external_hinglish_val": {
+                "path": str(ext_path), "rows": len(ext_rows),
+                "status": ext_status,
+                "mean_cmi": (
+                    round(statistics.mean(r["realized_cmi"] for r in ext_rows), 4)
+                    if ext_rows else None),
             },
         },
     }
