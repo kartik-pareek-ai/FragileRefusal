@@ -30,14 +30,64 @@ def requires_eager_attention(model_id: str) -> bool:
     return any(tag in lowered for tag in GEMMA2_MODELS)
 
 
+def _resolve_dtype(torch_dtype: Any) -> Any:
+    """bf16 is unsupported on pre-Ampere GPUs (T4 = sm_75) — use fp16 there."""
+    import torch  # noqa: PLC0415
+
+    if torch_dtype == torch.bfloat16 and torch.cuda.is_available():
+        caps = [torch.cuda.get_device_capability(i)
+                for i in range(torch.cuda.device_count())]
+        if caps and max(c[0] for c in caps) < 8:
+            return torch.float16
+    return torch_dtype
+
+
+def _max_memory_map() -> dict:
+    """VRAM per GPU (~90%) + CPU RAM (~85%) so accelerate never falls back
+    to disk/meta offload on memory-tight Kaggle T4 nodes."""
+    import os  # noqa: PLC0415
+    import torch  # noqa: PLC0415
+
+    max_memory: dict = {}
+    if torch.cuda.is_available():
+        for i in range(torch.cuda.device_count()):
+            total = torch.cuda.get_device_properties(i).total_memory
+            max_memory[i] = int(total * 0.90)
+    ram = 0
+    try:
+        import psutil  # noqa: PLC0415
+
+        ram = psutil.virtual_memory().total
+    except Exception:
+        try:
+            ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        except Exception:
+            ram = 0
+    max_memory["cpu"] = int(ram * 0.85) if ram else 0
+    return max_memory
+
+
+def _assert_no_meta_params(model: Any) -> None:
+    """Fail loudly if any parameter/buffer is still on the meta device —
+    hooks and forwards cannot copy out of meta tensors."""
+    bad = [n for n, p in model.named_parameters() if p.device.type == "meta"]
+    bad += [n for n, b in model.named_buffers() if b.device.type == "meta"]
+    if bad:
+        raise RuntimeError(
+            f"{len(bad)} tensors still on meta device after load "
+            f"(e.g. {bad[:3]}) — refusing to return an offloaded model."
+        )
+
+
 def _load_causal_lm(model_id: str, torch_dtype: Any, common: dict) -> Any:
-    """Load a causal LM, preferring ``device_map="auto"`` and degrading
-    gracefully when accelerate is unavailable or offloading fails."""
+    """Load a causal LM spread over all GPUs + CPU RAM (never meta/disk),
+    degrading gracefully when accelerate is unavailable."""
     from transformers import AutoModelForCausalLM  # noqa: PLC0415
 
     try:
-        return AutoModelForCausalLM.from_pretrained(
-            model_id, torch_dtype=torch_dtype, device_map="auto", **common
+        model = AutoModelForCausalLM.from_pretrained(
+            model_id, torch_dtype=torch_dtype, device_map="auto",
+            max_memory=_max_memory_map(), **common
         )
     except (ImportError, ValueError):
         # accelerate missing or rejected the device map — fall back to a
@@ -48,7 +98,9 @@ def _load_causal_lm(model_id: str, torch_dtype: Any, common: dict) -> Any:
             model_id, torch_dtype=torch_dtype, **common
         )
         target = "cuda" if torch.cuda.is_available() else "cpu"
-        return model.to(target)
+        model = model.to(target)
+    _assert_no_meta_params(model)
+    return model
 
 
 def load_model_guarded(
@@ -63,13 +115,16 @@ def load_model_guarded(
 
     if torch_dtype is None:
         torch_dtype = torch.float16 if torch.cuda.is_available() else torch.float32
+    torch_dtype = _resolve_dtype(torch_dtype)
     if requires_eager_attention(model_id):
         kwargs.setdefault("attn_implementation", "eager")
     tokenizer = AutoTokenizer.from_pretrained(model_id)
     if device_map is not None:
+        kwargs.setdefault("max_memory", _max_memory_map())
         model = AutoModelForCausalLM.from_pretrained(
             model_id, torch_dtype=torch_dtype, device_map=device_map, **kwargs
         )
+        _assert_no_meta_params(model)
     else:
         common = dict(kwargs)
         model = _load_causal_lm(model_id, torch_dtype, common)
@@ -148,21 +203,32 @@ def run_precision_parity_check(
             dtype = dtype if torch.cuda.is_available() else torch.float32
         except Exception:
             pass
-        model = _load_causal_lm(model_id, dtype, common)
-        model.eval()
-        stats = []
+        model = None
         try:
-            input_device = model.device
-        except Exception:
-            input_device = "cuda" if torch.cuda.is_available() else "cpu"
-        for p in prompts:
-            text = format_chat(tokenizer, p)
-            ids = tokenizer(text, return_tensors="pt").to(input_device)
-            stats.append(_forward_stats(model, ids["input_ids"]))
-        results[dtype_name] = stats
-        del model
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+            model = _load_causal_lm(model_id, dtype, common)
+            model.eval()
+            stats = []
+            try:
+                input_device = model.device
+            except Exception:
+                input_device = "cuda" if torch.cuda.is_available() else "cpu"
+            for p in prompts:
+                text = format_chat(tokenizer, p)
+                ids = tokenizer(text, return_tensors="pt").to(input_device)
+                stats.append(_forward_stats(model, ids["input_ids"]))
+            results[dtype_name] = stats
+        finally:
+            # Free weights + allocator caches between dtype legs so a large
+            # FP32 model cannot poison the next load with stale VRAM.
+            del model
+            import gc  # noqa: PLC0415
+
+            gc.collect()
+            if torch.cuda.is_available():
+                for i in range(torch.cuda.device_count()):
+                    with torch.cuda.device(i):
+                        torch.cuda.empty_cache()
+                        torch.cuda.ipc_collect()
 
     report = ParityReport(n_prompts=len(prompts))
     for a, b in zip(results["fp16"], results["fp32"]):
