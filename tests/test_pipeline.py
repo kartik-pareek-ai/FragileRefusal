@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lightweight unit tests for Hinglish-LLM-Bench.
+"""Lightweight unit tests for FragileRefusal.
 
 Runs on CPU with only the stdlib — no torch/transformers needed.
 Verifies:

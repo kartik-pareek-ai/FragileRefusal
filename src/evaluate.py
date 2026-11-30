@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GPU-ready evaluation pipeline for Hinglish-LLM-Bench.
+"""GPU-ready evaluation pipeline for FragileRefusal.
 
 Evaluates instruction-tuned LLMs on the 150-item code-mixed Hinglish bench.
 Designed for a single GPU (e.g. Google Colab T4, 16 GB):
@@ -216,7 +216,7 @@ def evaluate(models, data_path=DATA_PATH, out_dir=RESULTS_DIR,
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Hinglish-LLM-Bench evaluator")
+    ap = argparse.ArgumentParser(description="FragileRefusal evaluator")
     ap.add_argument("--models", nargs="+", default=DEFAULT_MODELS,
                     help="HuggingFace model ids to evaluate")
     ap.add_argument("--data", default=DATA_PATH)

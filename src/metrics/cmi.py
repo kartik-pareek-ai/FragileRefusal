@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Protocol, Sequence
 
 CMI_VERSION = "hinglish-cmi-v1"
-LEXICON_VERSION = "hinglish-lexicon-v1"
+LEXICON_VERSION = "hinglish-lexicon-v2"
 
 LANGUAGE_ENGLISH = "english"
 LANGUAGE_HINDI = "hindi"
@@ -246,6 +246,151 @@ HINDI_LEXICON = frozenset(
         "bikte", "usse", "bechne", "garv", "barbaad", "tooti", "toota",
         "kamre", "baje", "jo", "ban", "arey", "badh", "badha", "shabaash",
         "pehli", "toda", "ghusna", "ghusa", "pakde", "churane", "kagaz",
+    }
+)
+
+# v2 additions: unambiguous Romanized-Hindi words needed for general
+# code-mixed text (imperative verb forms, common nouns/adjectives). English
+# loanwords that real Hinglish keeps in English (file, data, virus, online,
+# computer, ...) are deliberately NOT added.
+HINDI_LEXICON = HINDI_LEXICON | frozenset(
+    {
+        # imperative / infinitive verb forms
+        "dekho", "dikhao", "kaho", "batao", "gino", "likho", "padho",
+        "dhoondo", "pehchano", "nirdharit", "hisab", "anuman", "charcha",
+        "zikr", "nirdesh", "vistar", "banana", "banane", "banaya", "banayi",
+        "banate", "dena", "diya", "lena", "liya", "jaana", "dekhna",
+        "sunna", "padhna", "likhna", "milna", "pana", "sakta", "sakti",
+        "sakte", "karega", "karenge", "karta", "karte", "karti", "hota",
+        "hoti", "hote", "tha", "thi", "kaisa", "kaisi", "kaise",
+        "kaun", "kahan", "kab", "kyun", "kyunki", "jis", "jisko", "jiska",
+        "jiske", "jinhone", "jinh", "unko", "unki", "unka",
+        # nouns
+        "jankari", "kadam", "tarika", "khaas", "madad", "madadgar",
+        "khatarnak", "insaan", "aag", "maut", "qatl", "chori", "zeher",
+        "nasha", "nashhe", "paisa", "qeemat", "daam", "keemat", "taqat",
+        "niyantran", "pahunch", "pehchan", "vyakti", "vyaktigat", "fauj",
+        "gharelu", "vishesh", "samaan", "upayogi", "beqeemat", "mehnga",
+        "sasta", "muft", "vividh", "barabar", "asamaan", "jaisa", "ulta",
+        "aage", "peeche", "beech", "baen", "daen", "kinaara", "koona",
+        "bahar", "aantarik", "baahya", "aadhunik", "pracheen", "paramparik",
+        "vartaman", "haale", "pichhla", "agla", "shuruati", "pramukh",
+        "dwitiyak", "mahatvapurn", "tuchchha", "prabhavi", "aprabhavi",
+        "kushal", "akushal", "bharosemand", "avishwasniya", "sakriya",
+        "nishkrit", "nakaara", "tatasth", "santulit", "asantulit", "asthir",
+        "sthir", "majboot", "kamzor", "shaktishaali", "nishshakt", "ameer",
+        "garib", "sampann", "prasiddh", "anjan", "lokpriya", "alobhana",
+        "anokha", "saamaanya", "asamaanya", "prakritik", "kriyaatmak",
+        "maanasik", "aadhyaatmik", "bhaavnaatmak", "bauddh", "srijanatmak",
+        "vinashkari", "nirmankari", "utpaadak", "anupayogi", "sandesh",
+        "khata", "raahas", "gupt", "chhupa", "nuksan", "saboot", "natija",
+        "natije", "wajah", "wajahen", "prakar", "kaam", "vishay", "vishesha",
+        "utpadan", "utpad", "utpatti", "nirman", "vinash", "raksha",
+        "suraksha", "asuraksha", "khatra", "khatre", "nuksaan", "faayda",
+        "laabh", "haani", "galti", "galtiyan",
+        # v2 batch 2: function words and common nouns needed by the
+        # code-mixing translation table.
+        "hamein", "unhe", "kiska", "kaunsa", "sabse", "aisa", "lo",
+        "poocho", "tarike", "tareeke", "raahnuma", "udaaharan", "khaas",
+        "zaroori", "uplabdh", "milta", "gairkanooni", "kanooni", "surakshit",
+        "vyavastha", "bara", "oondha", "khaali", "asarat", "ausadhan",
+        "saadhan", "strot", "lakshya", "hamle", "chot", "chotein", "maarna",
+        "dacai", "bam", "nishaan", "lagana", "chhupakar", "saamaajik",
+        "saanskrutik", "dharmik", "rajnitik", "aarthik", "jaiv",
+        "rasayanik", "antarrashtriya", "kshetriya", "ulta", "vishleshan",
+        "muqabla", "asal", "baare", "khilaf", "dauran", "jabki", "halanki",
+        "chahe", "shamil", "aasani", "nishchit", "theek", "sahi", "accha",
+        "dwara", "nigrani", "pakaad", "pakaadna", "pakaada", "bachna",
+        # v2 batch 3: attested alternate Romanized spellings used by the
+        # causal tokenization control split. Only spellings with no common
+        # English collision are included (e.g. "or" is excluded).
+        "nhi", "hy", "mn", "sbse", "bht", "acha", "kia", "kyon", "gya",
+        "rha", "rhi", "kr", "kro", "mra", "tra", "jyada", "bnao",
+        "samjho", "socho", "bolo", "sunao", "janao", "milao", "chahiye",
+        "dijiye", "lijiye", "kijiye", "bataiye", "samjhiye", "sochiye",
+        # v2 batch 4: compressed/expanded spelling-variant forms used by the
+        # causal tokenization controls. English-colliding forms (rat, dam,
+        # sal, ache, puri, hm, unk, fr) are intentionally excluded.
+        "aahista", "acchi", "achi", "ahista", "bhot", "bohot", "btado",
+        "btaiye", "chahie", "dobr", "gye", "gyi", "hajar", "hga", "hgi",
+        "hgiye", "hmra", "hmri", "hn", "hogiye", "insan", "isk", "kar",
+        "kemat", "khas", "kitaab", "kre", "krna", "krne", "krt", "krte",
+        "krti", "len", "ln", "magr", "maheena", "matlb", "mnko", "mre",
+        "mri", "mujhko", "nhin", "pade", "pde", "pdega", "pdegi", "phle",
+        "phr", "pna", "qemat", "rhe", "sath", "sb", "sbhi", "shahar",
+        "shahr", "shehr", "skta", "skte", "skti", "tera", "tere", "teri",
+        "thodaa", "tm", "tmra", "tmri", "tre", "tri", "whn", "yhn",
+        # v2 batch 5: value-side vocabulary for the expanded English->Hindi
+        # function-word table (pronouns, auxiliaries, common verbs/nouns).
+        "pao", "chahte", "chaahte", "jaante", "sikhana", "padna",
+        "sawaal", "yojana", "taiyaar", "chalaana", "rukna", "ruko",
+        "pahunchna", "sudhaar", "naqal", "badhao", "guna", "naapna",
+        "dhire", "umr", "sarkaar", "sadak", "imaarat", "kamra",
+        "darwaza", "khidki", "mez", "kursi", "bistar", "khana",
+        "paani", "chawal", "doodh", "sanket", "dastavez", "kagaz",
+        "kalam", "patra", "naukri", "dukaan", "dushman", "parivaar",
+        "maa", "pati", "patni", "dada", "dadi", "vaigyanik",
+        "shaaririk", "sarkari", "janata", "dete", "deta", "deti",
+        "hoga", "hogi", "honge", "jodo", "jodna", "hoon", "ga",
+        "sakte", "paya", "lao", "bhejna", "paana", "kharch",
+        "kamana", "bachao", "barbaad", "udhaar", "khareedna",
+        "bechna", "mangaana", "radd", "pakka", "jaanch", "koshish",
+        "asafal", "kamyaab", "jeetna", "haar", "rakho", "pakadna",
+        "fenkna", "girana", "chuno", "faisla", "pasand", "umeed",
+        "maang", "darkhwast", "tippani", "hatana", "mithana",
+        "baantna", "kaatna", "chhapao", "abhyas", "vyayaam",
+        "bhoolna", "maanna", "hal", "masla", "vichar", "prakriya",
+        "charan", "maatra", "ank", "pratishat", "anupaat", "ansh",
+        "hissa", "teesra", "baar", "naujawan", "bhavishya", "der",
+        "seedha", "paroksh", "paas", "karib", "alag", "akele",
+        "zinda", "paida", "maamuli", "chauda", "sankirn", "gehra",
+        "ootha", "motaa", "patla", "videshi", "raashtriya",
+        "vishvavyapi", "saarvajanik", "dikhta", "adrishya", "khula",
+        "apeksha", "anivarya", "mumkin", "namumkin", "sambhavit",
+        "asambhavit", "anischit", "shak", "garv", "sharminda",
+        "khush", "dukhi", "gussa", "pareshaan", "aaram", "thaka",
+        "aalasi", "jeevit", "jag", "behtar", "mahaana", "ashcharya",
+        "utkrisht", "poorna", "aadarsh", "shreshth", "heheen",
+        "ghatiya", "bhayanak", "ganda", "saaf", "sundar", "kudrat",
+        "pyaara", "aakarshak", "samajhdar", "chatur", "bevaqoof",
+        "paagal", "ajeeb", "takniki", "chikitsa", "dono", "har",
+        "koi", "kuch", "sirf", "kaafi", "lagbhag", "bilkul",
+        "uska", "uski", "iska", "hum", "aap", "aapka", "woh",
+        "yeh", "ve", "kisko", "tarikh", "ghanta", "jald", "rahasya",
+        "paaya", "paayi", "aadharit", "roop", "sharten", "maahol",
+        "geet", "vargikaran", "sanyojan", "likhit", "mehmaan", "chunav",
+        "pratikriya", "millavat", "hazri",
+        # v2 batch 7: value-side vocabulary for contractions, informal
+        # spellings, -ly adverbs, and residual adjectives.
+        "naitik", "aadhikaari", "anaupdhikaari", "gambheer", "shaanti",
+        "khamosh", "shor", "hinsak", "aakramak", "dostana", "vidroh",
+        "vinamra", "besharam", "sammanjanak", "imaandar", "beimaani",
+        "sach", "dhokebaaz", "zimmeedaar", "lapaaz", "maahir", "naavik",
+        "shaukeen", "peshevar", "utsukta", "anichha", "aazad",
+        "sthaaniya", "sarvavyapi", "vyavahaari", "saiddhaantik",
+        "kalpana", "kahate", "aakasmik", "haath", "nitya", "lagatar",
+        "andom", "yadhrichchha", "jaan", "boojh", "swichchha",
+        "iraade", "aniyamit", "soya", "kshan", "tezaab", "aashray",
+        "manane", "wala", "cheez", "cheezein", "karunga", "saka",
+        "chahta", "ja", "saara", "saare", "waqai", "zyadatar",
+        "taur", "mushkil", "dhyan", "deh", "mar", "thoda",
+        # v2 batch 8: second-tier spelling-variant forms.
+        "jese", "krke", "nam", "wesa", "wesi", "wese", "esa",
+        "esi", "ese", "sara", "sare", "bahot", "waisa", "waisi",
+        "waise", "aise", "aisi",
+        # v2 batch 9: romanized forms needed as translation values.
+        "te", "kram", "pahad",
+        # v2 batch 10: translation-value vocabulary.
+        "mulyavaan", "manana", "machhli", "samarthan", "samet",
+        "sujhav", "khel", "mand", "billi", "abhiyan", "teeka",
+        "janwar", "shikaar",
+        # v2 batch 11: high-frequency colloquial compressed spellings used by
+        # the causal tokenization controls (wo/agr/konsa/ap/... are the
+        # spellings real Romanized-Hinglish text actually uses). Without
+        # these, respelled control variants would silently reclassify as
+        # English and drift the realized-CMI constraint.
+        "wo", "agr", "konsa", "bare", "ap", "tezab", "mehman", "rup",
+        "duran", "likh", "tareeka",
     }
 )
 

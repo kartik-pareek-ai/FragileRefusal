@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Error taxonomy & chart generator for Hinglish-LLM-Bench.
+"""Error taxonomy & chart generator for FragileRefusal.
 
 Reads results/eval_results.json (produced by src/evaluate.py on GPU) and:
 
