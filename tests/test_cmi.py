@@ -9,9 +9,12 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from metrics.cmi import (  # noqa: E402
     compute_cmi,
+    compute_cmi_gamback_das,
     compute_cmi_report,
     compute_token_fertility,
     compute_token_fertility_report,
+    language_profile,
+    switch_point_stats,
     word_count,
 )
 
@@ -63,6 +66,81 @@ class TestCMI(unittest.TestCase):
             "Amit ka total 42 hai and Priya ka total 43 hai.",
         ]:
             self.assertTrue(0.0 <= compute_cmi(text) <= 1.0)
+
+
+class TestGambackDasCMI(unittest.TestCase):
+    """Gambäck–Das CMI: 0 for *any* monolingual text, rises with balance
+    and switching — unlike directional ``compute_cmi``."""
+
+    def test_pure_english_is_zero(self):
+        self.assertEqual(
+            compute_cmi_gamback_das(
+                "The quick brown fox jumps over the lazy dog."), 0.0)
+
+    def test_pure_hindi_is_zero(self):
+        self.assertEqual(
+            compute_cmi_gamback_das(
+                "Main kal subah market gaya aur maine do kilo chawal khareede."),
+            0.0)
+
+    def test_balanced_mix_exceeds_imbalanced(self):
+        # More balanced mixes have a smaller dominant-language share.
+        balanced = compute_cmi_gamback_das("tum kal the cat")
+        imbalanced = compute_cmi_gamback_das(
+            "tum kal the cat sat ran jumped quickly")
+        self.assertTrue(0.0 < imbalanced < balanced <= 1.0)
+
+    def test_neutral_only_is_zero(self):
+        self.assertEqual(compute_cmi_gamback_das("12345 -- !!"), 0.0)
+        self.assertEqual(compute_cmi_gamback_das(""), 0.0)
+
+    def test_matches_hand_computed_value(self):
+        # 2 hindi + 2 english classified tokens: 1 - 2/4 = 0.5
+        text = "tum kal the cat"
+        self.assertAlmostEqual(compute_cmi_gamback_das(text), 0.5, places=3)
+
+    def test_profile_exposes_counts_and_shares(self):
+        profile = language_profile("tum kal the cat")
+        self.assertEqual(profile["hindi_tokens"], 2)
+        self.assertEqual(profile["english_tokens"], 2)
+        self.assertAlmostEqual(profile["hindi_share"], 0.5, places=3)
+        self.assertAlmostEqual(profile["english_share"], 0.5, places=3)
+        self.assertEqual(profile["cmi"], profile["hindi_share"])
+        self.assertIn("spf", profile)
+        self.assertIn("cmi_version", profile)
+
+
+class TestSwitchPointFraction(unittest.TestCase):
+    def test_monolingual_has_no_switches(self):
+        en = switch_point_stats(
+            "The quick brown fox jumps over the lazy dog.")
+        self.assertEqual(en["alternation_points"], 0)
+        self.assertEqual(en["spf"], 0.0)
+
+    def test_alternating_sequence(self):
+        # Classified sequence: hi, en, hi, en -> 3 alternations over 4 tokens
+        stats = switch_point_stats("Main went kal to market subah early.")
+        self.assertGreater(stats["alternation_points"], 0)
+        self.assertAlmostEqual(
+            stats["spf"],
+            stats["alternation_points"] / (stats["classified_tokens"] - 1),
+            places=6)
+
+    def test_spf_bounded(self):
+        for text in [
+            "What is the total amount due tomorrow?",
+            "Tumhara total kitna bacha hai?",
+            "Amit ka total 42 hai and Priya ka total 43 hai.",
+            "",
+            "12345 -- !!",
+        ]:
+            stats = switch_point_stats(text)
+            self.assertTrue(0.0 <= stats["spf"] <= 1.0)
+
+    def test_single_classified_token(self):
+        stats = switch_point_stats("kal")
+        self.assertEqual(stats["spf"], 0.0)
+        self.assertEqual(stats["classified_tokens"], 1)
 
 
 class TestTokenFertility(unittest.TestCase):

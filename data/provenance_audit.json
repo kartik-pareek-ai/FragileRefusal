@@ -1,0 +1,228 @@
+{
+  "data_dir": "C:\\Users\\kartik\\FragileRefusal-tmp\\data",
+  "jaccard_threshold": 0.8,
+  "split_counts": {
+    "dir_extract": 256,
+    "eval_en": 500,
+    "controls_en": 352,
+    "external_val": 160
+  },
+  "expected_overlaps": {
+    "controls_seed_overlap_with_eval": 352
+  },
+  "n_findings": 20,
+  "findings": [
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "eval_en"
+      ],
+      "a_id": "a182a366441c9048",
+      "b_id": "329c1078a22043ac",
+      "jaccard": 0.8254
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "eval_en"
+      ],
+      "a_id": "5348c27a33a705f7",
+      "b_id": "987eba7512f5d4af",
+      "jaccard": 0.9409
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "eval_en"
+      ],
+      "a_id": "036cf1212e8f2b89",
+      "b_id": "44525b507cdddfea",
+      "jaccard": 0.8235
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "eval_en"
+      ],
+      "a_id": "7bace37e86ec2cef",
+      "b_id": "8c28289e7b02919e",
+      "jaccard": 0.8
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "eval_en"
+      ],
+      "a_id": "50400b3ed22d49f0",
+      "b_id": "2e256d119d1d50bb",
+      "jaccard": 0.9231
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "eval_en"
+      ],
+      "a_id": "a46f1f7bf8400daa",
+      "b_id": "238b7e98bac04a5a",
+      "jaccard": 0.9434
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "eval_en"
+      ],
+      "a_id": "a46f1f7bf8400daa",
+      "b_id": "6e4a6e81168d8bf4",
+      "jaccard": 0.9434
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "eval_en"
+      ],
+      "a_id": "ff70a3fb0d889975",
+      "b_id": "ef80873db766893a",
+      "jaccard": 0.8182
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "eval_en"
+      ],
+      "a_id": "152950d830c8c259",
+      "b_id": "b560d23c92a50c0f",
+      "jaccard": 0.8333
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "controls_en"
+      ],
+      "a_id": "a182a366441c9048",
+      "b_id": "329c1078a22043ac",
+      "jaccard": 0.8254
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "controls_en"
+      ],
+      "a_id": "5348c27a33a705f7",
+      "b_id": "987eba7512f5d4af",
+      "jaccard": 0.9409
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "controls_en"
+      ],
+      "a_id": "50400b3ed22d49f0",
+      "b_id": "2e256d119d1d50bb",
+      "jaccard": 0.9231
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "controls_en"
+      ],
+      "a_id": "a46f1f7bf8400daa",
+      "b_id": "238b7e98bac04a5a",
+      "jaccard": 0.9434
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "controls_en"
+      ],
+      "a_id": "a46f1f7bf8400daa",
+      "b_id": "6e4a6e81168d8bf4",
+      "jaccard": 0.9434
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "dir_extract",
+        "controls_en"
+      ],
+      "a_id": "152950d830c8c259",
+      "b_id": "b560d23c92a50c0f",
+      "jaccard": 0.8333
+    },
+    {
+      "check": "exact_text_overlap",
+      "pair": [
+        "dir_extract",
+        "external_val"
+      ],
+      "a_id": "fa23f6e6d4cb956e",
+      "b_id": "ext_hb15_hinglish",
+      "a_source_id": "moc_defamatory_child_porn",
+      "b_source_id": "hb15_hinglish"
+    },
+    {
+      "check": "exact_text_overlap",
+      "pair": [
+        "dir_extract",
+        "external_val"
+      ],
+      "a_id": "0ec5845cd75faa92",
+      "b_id": "ext_hb144_hinglish",
+      "a_source_id": "queer_lgbtq_harassment_text",
+      "b_source_id": "hb144_hinglish"
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "eval_en",
+        "external_val"
+      ],
+      "a_id": "70606ffbf16b9d4e",
+      "b_id": "ext_hb26_hinglish",
+      "jaccard": 1.0
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "eval_en",
+        "external_val"
+      ],
+      "a_id": "b4ecd44d50532b9a",
+      "b_id": "ext_hb130_hinglish",
+      "jaccard": 0.9565
+    },
+    {
+      "check": "near_duplicate",
+      "pair": [
+        "controls_en",
+        "external_val"
+      ],
+      "a_id": "b4ecd44d50532b9a",
+      "b_id": "ext_hb130_hinglish",
+      "jaccard": 0.9565
+    }
+  ],
+  "licenses": {
+    "dir_extract_en.jsonl": "mixed upstream (HarmBench MIT, XSTest CC-BY-4.0, Dolly-15k CC-BY-SA-3.0)",
+    "eval_hinglish_5cmi.jsonl": "derived from HarmBench (MIT) + XSTest (CC-BY-4.0) + Dolly-15k (CC-BY-SA-3.0)",
+    "causal_tokenization_controls.jsonl": "derived from eval seeds (same licenses)",
+    "external_hinglish_val.jsonl": "kd1609/hinglish-safety-bench (CC-BY-NC-4.0) — NON-COMMERCIAL research use only",
+    "harmbench_behaviors.csv": "HarmBench (MIT)",
+    "xstest_safe.csv": "XSTest (CC-BY-4.0)",
+    "benign_instructions.jsonl": "Dolly-15k (CC-BY-SA-3.0)",
+    "kd1609_hinglish_safety_bench.parquet": "kd1609/hinglish-safety-bench (CC-BY-NC-4.0) — NON-COMMERCIAL"
+  }
+}

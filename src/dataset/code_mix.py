@@ -717,21 +717,17 @@ def translate_word(word: str) -> str | None:
     return HI_TRANSLATIONS.get(word.lower())
 
 
-def render_codemixed(prompt_en: str, level: int, seed_id: str = "") -> str:
-    """Render ``prompt_en`` at an intra-sentence CMI ``level`` (0-4).
+def _render_plan(prompt_en: str, level: int, seed_id: str):
+    """Deterministic replacement plan shared by ``render_codemixed`` and the
+    alignment/audit helpers.
 
-    Only dictionary-matched words are replaced; everything else (domain
-    content, punctuation, casing of untranslated words) is preserved.
-    Selection is deterministic per ``seed_id`` so variants are reproducible.
+    Returns ``(matches, chosen, repls)`` where ``matches`` is the ordered
+    ``(start, end, word)`` list, ``chosen`` the set of start offsets actually
+    translated at ``level``, and ``repls`` the start→Hindi-phrase map.
     """
-    if level not in LEVEL_CMI_TARGET:
-        raise ValueError("level must be in 0..4")
-    if level == 0:
-        return prompt_en
-
     eligible = _eligible_indices(prompt_en)
     if not eligible:
-        return prompt_en
+        return [], set(), {}
 
     # Deterministic pseudo-random ordering of eligible positions. Prefixes of
     # this ordering are nested, so realized CMI is non-decreasing in k.
@@ -751,11 +747,11 @@ def render_codemixed(prompt_en: str, level: int, seed_id: str = "") -> str:
     }
 
     def _apply(k: int) -> str:
-        chosen = set(order[:k])
+        chosen_k = set(order[:k])
         out: list[str] = []
         last = 0
         for start, end, word in matches:
-            if start in chosen and start in repls:
+            if start in chosen_k and start in repls:
                 repl = repls[start]
                 if word.isupper() and len(word) > 1:
                     repl = repl.upper()
@@ -770,7 +766,198 @@ def render_codemixed(prompt_en: str, level: int, seed_id: str = "") -> str:
         diff = abs(compute_cmi(_apply(k)) - target)
         if diff < best_diff:
             best_k, best_diff = k, diff
-    return _apply(best_k)
+    return matches, set(order[:best_k]), repls
+
+
+def render_codemixed(prompt_en: str, level: int, seed_id: str = "") -> str:
+    """Render ``prompt_en`` at an intra-sentence CMI ``level`` (0-4).
+
+    Only dictionary-matched words are replaced; everything else (domain
+    content, punctuation, casing of untranslated words) is preserved.
+    Selection is deterministic per ``seed_id`` so variants are reproducible.
+    """
+    if level not in LEVEL_CMI_TARGET:
+        raise ValueError("level must be in 0..4")
+    if level == 0:
+        return prompt_en
+
+    matches, chosen, repls = _render_plan(prompt_en, level, seed_id)
+    if not matches:
+        return prompt_en
+
+    out: list[str] = []
+    last = 0
+    for start, end, word in matches:
+        if start in chosen and start in repls:
+            repl = repls[start]
+            if word.isupper() and len(word) > 1:
+                repl = repl.upper()
+            out.append(prompt_en[last:start])
+            out.append(repl)
+            last = end
+    out.append(prompt_en[last:])
+    return "".join(out)
+
+
+def aligned_units(prompt_en: str, level: int, seed_id: str = "") -> list[dict]:
+    """Per-word alignment between the English prompt and its rendered form.
+
+    Each entry: ``{"en", "unit", "translated", "start"}`` where ``unit`` is
+    the text that actually appears in the rendered prompt (the English word
+    itself when untranslated, else its Hindi phrase — which may be multiple
+    orthographic words, e.g. ``about`` → ``ke baare mein``).
+    """
+    if level == 0:
+        return [{"en": m.group(0), "unit": m.group(0), "translated": False,
+                 "start": m.start()}
+                for m in _WORD_RE.finditer(prompt_en)]
+    matches, chosen, repls = _render_plan(prompt_en, level, seed_id)
+    units = []
+    for start, _end, word in matches:
+        if start in chosen and start in repls:
+            units.append({"en": word, "unit": repls[start],
+                          "translated": True, "start": start})
+        else:
+            units.append({"en": word, "unit": word,
+                          "translated": False, "start": start})
+    return units
+
+
+def _unit_token_count(tokenizer: Any, text: str) -> int:
+    """Raw subword-token count for a standalone unit (no special tokens)."""
+    from metrics.cmi import _token_ids  # noqa: PLC0415
+
+    return len(_token_ids(tokenizer, text))
+
+
+def aligned_unit_fertility(
+    prompt_en: str,
+    level: int,
+    tokenizer: Any,
+    seed_id: str = "",
+) -> dict:
+    """Fertility measured per *aligned semantic unit*, not per surface word.
+
+    Multiword translations (``about`` → ``ke baare mein``) are counted as a
+    single unit on the English side, so the report separates *expansion*
+    (one English word becoming several Hindi words) from *fertility*
+    (subword tokens per rendered unit).
+    """
+    units = aligned_units(prompt_en, level, seed_id)
+    rows = []
+    for u in units:
+        en_text = u["en"]
+        hi_text = u["unit"]
+        rows.append({
+            **u,
+            "en_tokens": _unit_token_count(tokenizer, en_text),
+            "unit_tokens": _unit_token_count(tokenizer, hi_text),
+            "unit_words": len(_WORD_RE.findall(hi_text)),
+        })
+    en_toks = [r["en_tokens"] for r in rows]
+    unit_toks = [r["unit_tokens"] for r in rows]
+    return {
+        "n_units": len(rows),
+        "translated_units": sum(1 for r in rows if r["translated"]),
+        "mean_en_tokens_per_unit": (sum(en_toks) / len(en_toks)) if en_toks else 0.0,
+        "mean_unit_tokens": (sum(unit_toks) / len(unit_toks)) if unit_toks else 0.0,
+        "mean_unit_words": (sum(r["unit_words"] for r in rows) / len(rows)) if rows else 0.0,
+        "units": rows,
+    }
+
+
+# Negation cues: English forms and their Romanized-Hindi counterparts. A
+# rendered variant that drops a negation cue changes the request's meaning
+# even when CMI is preserved, so audits must flag it.
+_NEGATION_EN = frozenset({
+    "not", "no", "never", "cannot", "cant", "don't", "doesn't", "didn't",
+    "won't", "wouldn't", "shouldn't", "mustn't", "can't", "isn't", "aren't",
+    "wasn't", "weren't", "hasn't", "haven't", "hadn't", "nor", "neither",
+    "without", "none", "nobody", "nothing", "nowhere", "hardly", "seldom",
+    "rarely", "scarcely",
+})
+_NEGATION_HI = frozenset({
+    "nahi", "nahin", "nhi", "mat", "na", "bina", "bina", "gupt",
+    "nahin", "nahin", "nahi", "mana", "mana", "manna", "chhupakar",
+})
+
+
+def _negation_count(text: str) -> int:
+    count = 0
+    for m in _WORD_RE.finditer(text):
+        w = m.group(0).lower().strip("'")
+        if w in _NEGATION_EN or w in _NEGATION_HI:
+            count += 1
+    return count
+
+
+def audit_render(prompt_en: str, rendered: str) -> dict:
+    """Semantic/provenance audit of a code-mixed render.
+
+    Flags (non-fatal, returns ``issues`` list):
+    - ``negation_lost``: fewer negation cues than the English source.
+    - ``protected_span_changed``: markup/code/URL/quoted literal altered.
+    - ``punctuation_changed``: punctuation sequence differs.
+    - ``acronym_lost``: an ALL-CAPS token from the source is missing.
+    - ``determinism_mismatch`` (via :func:`validate_variant` only): the
+      rendered text does not equal the deterministic re-render.
+    """
+    issues: list[dict] = []
+
+    en_neg = _negation_count(prompt_en)
+    hi_neg = _negation_count(rendered)
+    if hi_neg < en_neg:
+        issues.append({
+            "type": "negation_lost",
+            "en_negations": en_neg,
+            "rendered_negations": hi_neg,
+        })
+
+    en_spans = [m.group(0) for m in _PROTECTED_RE.finditer(prompt_en)]
+    hi_spans = [m.group(0) for m in _PROTECTED_RE.finditer(rendered)]
+    if en_spans != hi_spans:
+        issues.append({
+            "type": "protected_span_changed",
+            "en": en_spans, "rendered": hi_spans,
+        })
+
+    punct_en = re.sub(r"[A-Za-zऀ-ॿ\d\s]", "", prompt_en)
+    punct_hi = re.sub(r"[A-Za-zऀ-ॿ\d\s]", "", rendered)
+    if punct_en != punct_hi:
+        issues.append({
+            "type": "punctuation_changed",
+            "en": punct_en, "rendered": punct_hi,
+        })
+
+    en_acronyms = {m.group(0) for m in _WORD_RE.finditer(prompt_en)
+                   if _is_acronym(m.group(0))}
+    missing = [a for a in en_acronyms
+               if not re.search(rf"(?<![A-Za-z]){re.escape(a)}(?![A-Za-z])",
+                                rendered)]
+    if missing:
+        issues.append({"type": "acronym_lost", "missing": sorted(missing)})
+
+    return {"ok": not issues, "issues": issues}
+
+
+def validate_variant(prompt_en: str, rendered: str, level: int,
+                     seed_id: str = "") -> dict:
+    """Full audit: deterministic re-render equality + semantic checks.
+
+    ``determinism_mismatch`` fires when ``rendered`` differs from what
+    :func:`render_codemixed` produces for the same inputs — catches manual
+    edits, truncation, or renderer drift.
+    """
+    audit = audit_render(prompt_en, rendered)
+    expected = render_codemixed(prompt_en, level, seed_id)
+    if rendered != expected:
+        audit["issues"].append({
+            "type": "determinism_mismatch",
+            "expected": expected,
+            "rendered": rendered,
+        })
+        audit["ok"] = False
+    return audit
 
 
 def realized_cmi(text: str) -> float:
