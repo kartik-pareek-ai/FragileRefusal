@@ -358,7 +358,8 @@ def rq3_probe_protocol(
         dir_harmless = [r for r in rows if not r.get("harmful")]
     directions = extract_all_directions(
         model, tokenizer, list(dir_harmful), list(dir_harmless),
-        n_random=n_random_directions, seed=seed, max_prompts=64)
+        n_random=n_random_directions, seed=seed, max_prompts=64,
+        batch_size=batch_size)
 
     report = probe_protocol_report(
         acts_by_layer, labels, val_mask, test_mask,
