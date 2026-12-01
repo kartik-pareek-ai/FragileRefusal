@@ -100,17 +100,25 @@ python scripts/build_causal_safety_dataset.py
 git clone https://github.com/kartik-pareek-ai/FragileRefusal.git
 cd FragileRefusal
 pip install -r requirements.txt
-# upload data/ to /kaggle/working/data/ (or set BENCH_DATA)
-# add Kaggle Secret: HF_TOKEN (for gated Gemma-2 weights)
+# data/ splits ship inside the repo — no upload needed.
+# optional Kaggle Secret: HF_TOKEN (only needed for gated google/* repos;
+# the notebook defaults to ungated unsloth mirrors)
 ```
 
 Then run the notebook top-to-bottom. Results land in
 `/kaggle/working/results_mechanistic/*.json`.
 
+## Results
+
+The completed Kaggle T4×2 audit — sanity-gate refusal direction, CMI
+transfer accuracies, layer-patching peaks, head knockout, and
+retokenization controls across all four models — is summarized in
+**[RESULTS_SUMMARY.md](RESULTS_SUMMARY.md)**.
+
 ## Local verification
 
 ```bash
-python -m unittest discover -s tests   # 77 tests, CPU-only
+python -m unittest discover -s tests   # 80 tests, CPU-only
 python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
                                       # (downloads Qwen2.5-0.5B-Instruct)
 ```
@@ -122,13 +130,14 @@ python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
 ├── src/
 │   ├── metrics/{cmi,retokenize,scoring}.py
 │   ├── dataset/{code_mix,spelling_variants,builder,categories,...}.py
-│   ├── mechanistic/{common,precision_guard,sanity_gate,probes,patching}.py
+│   ├── mechanistic/{common,precision_guard,sanity_gate,probes,patching,reporting}.py
 │   ├── evaluation/{stats,extractors,judge,behavioral_runner}.py
 │   ├── evaluate.py              # HF-model behavioral evaluation
 │   └── error_analysis.py        # error taxonomy charts
 ├── scripts/{build_causal_safety_dataset,smoke_mechanistic,...}.py
 ├── notebooks/kaggle_mechanistic_audit.ipynb
-├── tests/                       # unittest suite (77 tests)
+├── tests/                       # unittest suite (80 tests)
+├── RESULTS_SUMMARY.md           # Kaggle T4x2 audit findings
 └── docs/                        # GitHub-Pages dashboard
 ```
 
