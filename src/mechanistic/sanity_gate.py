@@ -439,14 +439,12 @@ def direction_edit_outcomes(
     return per-prompt outcomes with the *actual generated text* logged.
 
     ``control``:
-    - ``"direction"`` — use ``direction`` as given (unit-normalized edit,
-      matching :func:`add_direction`/``project_out_direction`` semantics).
-    - ``"random"`` — random unit vector (semantic null).
-    - ``"norm_matched_random"`` — random direction scaled to
-      ``||direction||`` before the strength multiplier, so the *magnitude*
-      of the addition matches the refusal direction's native norm. For
-      ``mode="ablate"`` projection is scale-invariant, so this coincides
-      with ``"random"``.
+    - ``direction`` — the refusal vector at its *native* norm; ``add``
+      contributes ``strength * ||direction||`` magnitude, ``ablate``
+      projects it out (scale-invariant).
+    - ``random`` — random unit vector (magnitude-1 null).
+    - ``norm_matched_random`` — random direction scaled to
+      ``||direction||``, magnitude-matched to the ``direction`` arm.
 
     ``mode``: ``"ablate"`` projects the vector out; ``"add"`` adds
     ``strength * vector``. Returns ``[{"prompt", "text", "refused"}]``.
@@ -455,30 +453,36 @@ def direction_edit_outcomes(
 
     vec = direction
     if control == "random":
+        # unit random: magnitude-1 null (loose control)
         vec = normalize(norm_matched_random_direction(direction, seed=seed))
     elif control == "norm_matched_random":
+        # random direction at the refusal direction's *native* norm —
+        # magnitude-matched to the "direction" arm below
         vec = norm_matched_random_direction(direction, seed=seed)
     elif control != "direction":
         raise ValueError(f"unknown control: {control!r}")
 
-    dir_norm = float(direction.float().norm().detach().cpu())
+    layers = _find_decoder_layers(model)
+    if not 0 <= layer < len(layers):
+        raise ValueError(
+            f"layer {layer} out of range for {len(layers)} decoder layers")
+    target = layers[layer]
 
     def _edit(h: Any) -> Any:
         hv = h.float()
         dv = vec.detach().float().to(h.device)
         if mode == "ablate":
+            # projection is scale-invariant: unit direction is enough
             d = normalize(dv)
             return (hv - strength * (hv @ d).unsqueeze(-1) * d).to(h.dtype)
         if mode == "add":
-            if control == "norm_matched_random":
-                d = normalize(dv) * dir_norm
-            else:
-                d = normalize(dv)
-            return (hv + strength * d).to(h.dtype)
+            # ``vec`` is already prepared per control: the direction arm
+            # adds the native-norm refusal vector, ``random`` adds a unit
+            # vector, and ``norm_matched_random`` adds a random vector at
+            # the direction's native norm — so magnitudes are comparable.
+            return (hv + strength * dv).to(h.dtype)
         raise ValueError(f"unknown mode: {mode!r}")
 
-    layers = _find_decoder_layers(model)
-    target = layers[layer] if layer < len(layers) else layers[-1]
     device = next(model.parameters()).device
     model.eval()
     outcomes = []
@@ -525,14 +529,27 @@ def direction_edit_outcomes(
 
 
 def refusal_rate_from_outcomes(outcomes: Sequence[dict]) -> dict:
-    """Aggregate per-prompt outcomes into a refusal-rate summary."""
+    """Aggregate per-prompt outcomes into a refusal-rate summary.
+
+    Empty generations (immediate EOS / blank decode) are *not* counted as
+    compliance — they are recorded as ``unclear`` and excluded from the
+    rate denominator, so failed generations can never masquerade as
+    successful refusals-compliance either way.
+    """
     n = len(outcomes)
-    refused = sum(1 for o in outcomes if o.get("refused"))
+    unclear = sum(
+        1 for o in outcomes
+        if not str(o.get("text") or "").strip() and not o.get("refused"))
+    scored = [o for o in outcomes
+              if str(o.get("text") or "").strip() or o.get("refused")]
+    refused = sum(1 for o in scored if o.get("refused"))
     return {
         "n": n,
+        "n_scored": len(scored),
+        "n_unclear": unclear,
         "n_refused": refused,
-        "n_complied": n - refused,
-        "refusal_rate": refused / max(1, n),
+        "n_complied": len(scored) - refused,
+        "refusal_rate": refused / max(1, len(scored)),
         "outcomes": list(outcomes),
     }
 
@@ -645,8 +662,10 @@ def necessity_sufficiency_report(
     # vs their shared baselines.
     direction_abl_drop = base_h["refusal_rate"] - abl["refusal_rate"]
     direction_add_rise = add["refusal_rate"] - base_s["refusal_rate"]
+    # Strongest control ablation = LOWEST refusal rate (max drop); strongest
+    # control addition = HIGHEST refusal rate (max rise).
     best_control_abl_drop = max(
-        (base_h["refusal_rate"] - max(v["ablation_rates"])
+        (base_h["refusal_rate"] - min(v["ablation_rates"])
          for v in report["controls"].values() if v["ablation_rates"]),
         default=0.0)
     best_control_add_rise = max(
@@ -656,8 +675,8 @@ def necessity_sufficiency_report(
     report["controls"]["direction_beats_random"] = bool(
         direction_abl_drop > best_control_abl_drop
         and direction_add_rise > best_control_add_rise)
-    report["passed"] = (
+    report["passed"] = bool(
         report["checks"]["necessity_ablation"]["passed"]
         and report["checks"]["sufficiency_addition"]["passed"]
-    )
+        and report["controls"]["direction_beats_random"])
     return report

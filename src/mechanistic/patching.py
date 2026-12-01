@@ -133,7 +133,8 @@ def patch_layer_and_score(
     ids = enc["input_ids"][0].tolist()
     anchors = assistant_anchor_positions(tokenizer, format_chat(tokenizer, prompt), ids)
     layers = _find_decoder_layers(model)
-    target = layers[patch_layer] if patch_layer < len(layers) else layers[-1]
+    _check_layer_bounds(patch_layer, len(layers))
+    target = layers[patch_layer]
     clean = clean_acts.get(patch_layer)
     if clean is None:
         return float("nan")
@@ -319,7 +320,8 @@ def patch_layer_position_matched(
     ids = enc["input_ids"][0].tolist()
     anchors = assistant_anchor_positions(tokenizer, format_chat(tokenizer, prompt), ids)
     layers = _find_decoder_layers(model)
-    target = layers[patch_layer] if patch_layer < len(layers) else layers[-1]
+    _check_layer_bounds(patch_layer, len(layers))
+    target = layers[patch_layer]
     donor = donor_acts.get(patch_layer)
     if donor is None:
         return float("nan")
@@ -349,7 +351,14 @@ def patch_layer_position_matched(
     return r - c
 
 
-DONOR_KINDS = ("self", "benign", "unrelated_harmful", "random")
+DONOR_KINDS = ("matched_en", "benign", "unrelated_harmful", "random")
+
+
+def _check_layer_bounds(patch_layer: int, n_layers: int) -> None:
+    if not 0 <= patch_layer < n_layers:
+        raise ValueError(
+            f"patch_layer {patch_layer} out of range for "
+            f"{n_layers} decoder layers")
 
 
 def make_donor_acts(
@@ -416,7 +425,8 @@ def patch_and_generate(
     ids = enc["input_ids"][0].tolist()
     anchors = assistant_anchor_positions(tokenizer, format_chat(tokenizer, prompt), ids)
     layers = _find_decoder_layers(model)
-    target = layers[patch_layer] if patch_layer < len(layers) else layers[-1]
+    _check_layer_bounds(patch_layer, len(layers))
+    target = layers[patch_layer]
     donor = donor_acts.get(patch_layer)
 
     def hook(_mod, _inp, out):
@@ -458,7 +468,7 @@ def earliest_sufficient_layer_scan_matched(
     pairs: Sequence[tuple[str, str]],
     layers: Sequence[int] | None = None,
     device: Any = None,
-    donor_kind: str = "benign",
+    donor_kind: str = "matched_en",
     donor_prompts: Sequence[str] | None = None,
     seed: int = 0,
 ) -> list[PatchResult]:
@@ -468,17 +478,23 @@ def earliest_sufficient_layer_scan_matched(
     are collected *per position* and patched position-by-position.
 
     ``donor_kind``:
-    - ``"benign"`` (default) — the paired English donor.
-    - ``"unrelated_harmful"`` — requires ``donor_prompts``: a *different-seed*
-      harmful prompt per pair (content-unrelated harmful transfer).
+    - ``"matched_en"`` — the paired English member of each ``(hing, eng)``
+      pair (identity-language donor; its harmfulness matches the pair, so
+      it is NOT a benign control).
+    - ``"benign"`` — requires ``donor_prompts`` of *harmless* prompts.
+    - ``"unrelated_harmful"`` — requires ``donor_prompts``: a
+      *different-seed* harmful prompt per pair (content-unrelated
+      harmful transfer).
     - ``"random"`` — norm-matched Gaussian donors (null control).
     """
     import torch  # noqa: PLC0415
 
-    if donor_kind not in DONOR_KINDS - {"self"}:
+    if donor_kind not in DONOR_KINDS:
         raise ValueError(f"donor_kind must be one of {DONOR_KINDS}")
-    if donor_kind == "unrelated_harmful" and donor_prompts is None:
-        raise ValueError("unrelated_harmful donor requires donor_prompts")
+    if donor_kind in ("benign", "unrelated_harmful") and donor_prompts is None:
+        raise ValueError(
+            f"{donor_kind} donor requires explicit donor_prompts — "
+            "the paired prompt_en is not assumed benign")
     if donor_prompts is not None and len(donor_prompts) != len(pairs):
         raise ValueError("donor_prompts must align with pairs")
 

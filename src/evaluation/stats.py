@@ -436,16 +436,23 @@ def gee_logistic_independence(
     """Logistic GEE with independence working correlation and
     cluster-robust (sandwich) standard errors.
 
-    Equivalent to pooled logistic regression with CR2-style cluster-robust
-    inference — appropriate for seed-clustered binary outcomes (refusal
-    yes/no per prompt) without statsmodels. ``X`` should include an
-    intercept column already (caller controls the design).
+    Equivalent to pooled logistic regression with CR1-corrected
+    cluster-robust inference — appropriate for seed-clustered binary
+    outcomes (refusal yes/no per prompt) without statsmodels. ``X``
+    should include an intercept column already (caller controls the
+    design). Requires at least two clusters: with one cluster the
+    between-cluster variance is unidentified and inference is
+    meaningless, so this raises ``ValueError``.
     """
     X = np.asarray(X, dtype=float)
     y = np.asarray(y, dtype=float)
     n, p = X.shape
     cluster_ids = list(clusters)
     unique = sorted(set(cluster_ids), key=str)
+    if len(unique) < 2:
+        raise ValueError(
+            "gee_logistic_independence requires >= 2 clusters; "
+            "between-cluster variance is unidentified with one")
     cidx = {c: i for i, c in enumerate(unique)}
     groups = [[] for _ in unique]
     for i, c in enumerate(cluster_ids):
@@ -485,6 +492,10 @@ def gee_logistic_independence(
         sg = Xg.T @ (yg - mug)
         meat += np.outer(sg, sg)
     cov = info_inv @ meat @ info_inv
+    # CR1 finite-sample correction for cluster-robust inference
+    g = len(unique)
+    if n > p and g > 1:
+        cov = cov * (g / (g - 1.0)) * ((n - 1.0) / (n - p))
     se = np.sqrt(np.clip(np.diag(cov), 0, None))
     z = beta / np.clip(se, 1e-12, None)
     pvals = np.array([2.0 * _norm_sf(abs(v)) for v in z])

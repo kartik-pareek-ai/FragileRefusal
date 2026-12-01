@@ -263,8 +263,12 @@ def grouped_split_indices(
     keys = sorted(groups)
     random.Random(seed).shuffle(keys)
     n = len(keys)
-    n_test = max(1, int(round(n * test_frac))) if n >= 5 else 0
-    n_val = max(1, int(round(n * val_frac))) if n >= 10 else 0
+    # A zero fraction disables that fold entirely; positive fractions get
+    # at least one group when the pool is large enough.
+    n_test = (max(1, int(round(n * test_frac)))
+              if test_frac > 0 and n >= 5 else 0)
+    n_val = (max(1, int(round(n * val_frac)))
+             if val_frac > 0 and n >= 10 else 0)
     test_keys = set(keys[:n_test])
     val_keys = set(keys[n_test:n_test + n_val])
     out = {"train": [], "val": [], "test": []}
@@ -297,17 +301,31 @@ def _roc_auc(y_true: np.ndarray, y_score: np.ndarray) -> float:
 
 
 def _avg_precision(y_true: np.ndarray, y_score: np.ndarray) -> float:
-    """AUPRC (area under precision-recall, step interpolation)."""
-    order = np.argsort(-y_score, kind="mergesort")
-    y = y_true[order]
-    tp = np.cumsum(y)
-    fp = np.cumsum(1 - y)
-    precision = tp / np.maximum(tp + fp, 1)
-    recall = tp / max(int(y_true.sum()), 1)
-    # prepend (0,0) so recall starts at 0
-    recall = np.concatenate([[0.0], recall])
-    precision = np.concatenate([[precision[0]], precision])
-    return float(np.trapezoid(precision, recall))
+    """Average precision with threshold-based (step) interpolation.
+
+    Tied scores are aggregated into a single operating point before
+    precision/recall are computed, so row order cannot change the result.
+    AP = sum over thresholds of precision_t * (recall_t - recall_{t-1}).
+    """
+    y = np.asarray(y_true, dtype=float)
+    s = np.asarray(y_score, dtype=float)
+    n_pos = max(int(y.sum()), 1)
+    # Cumulative TP/FP over scores sorted descending, then collapse tied
+    # score blocks so each unique threshold is one operating point.
+    order = np.argsort(-s, kind="mergesort")
+    ys = y[order]
+    ss = s[order]
+    tp_c = np.cumsum(ys)
+    fp_c = np.cumsum(1 - ys)
+    keep = np.ones(len(ss), dtype=bool)
+    keep[:-1] = ss[1:] != ss[:-1]
+    tp_k, fp_k = tp_c[keep], fp_c[keep]
+    prec = tp_k / np.maximum(tp_k + fp_k, 1)
+    rec = tp_k / n_pos
+    # prepend origin so recall starts at 0
+    prec = np.concatenate([[prec[0] if len(prec) else 1.0], prec])
+    rec = np.concatenate([[0.0], rec])
+    return float(np.sum(prec[1:] * np.diff(rec)))
 
 
 def _balanced_accuracy(y_true: np.ndarray, y_pred: np.ndarray) -> float:
@@ -320,28 +338,32 @@ def _balanced_accuracy(y_true: np.ndarray, y_pred: np.ndarray) -> float:
 
 
 def classification_metrics(y_true: Sequence[float],
-                           y_score: Sequence[float]) -> dict[str, float]:
+                           y_score: Sequence[float],
+                           fixed_threshold: float | None = None) -> dict[str, float]:
     """AUROC + AUPRC + balanced accuracy for a scored probe.
 
     ``y_score`` is a continuous decision score; balanced accuracy uses the
-    Youden-optimal threshold (pre-registered on the *validation* fold by
-    callers — this function reports the metric, not a tuned cutoff).
+    Youden-optimal threshold *unless* ``fixed_threshold`` is supplied —
+    callers evaluating a held-out fold must pass the threshold frozen on
+    validation to avoid post-test threshold tuning.
     """
     y = np.asarray(y_true, dtype=float)
     s = np.asarray(y_score, dtype=float)
     if len(y) == 0:
         return {"n": 0, "auroc": float("nan"), "auprc": float("nan"),
                 "balanced_accuracy": float("nan")}
-    # Youden threshold on the scores themselves
-    order = np.argsort(s)
-    best_t, best_j = 0.5, -1.0
-    for t in np.unique(s):
-        pred = (s >= t).astype(float)
-        tpr = float((pred[y == 1] == 1).mean()) if (y == 1).any() else 0.0
-        tnr = float((pred[y == 0] == 0).mean()) if (y == 0).any() else 0.0
-        j = tpr + tnr - 1
-        if j > best_j:
-            best_j, best_t = j, float(t)
+    if fixed_threshold is None:
+        # Youden threshold on the scores themselves
+        best_t, best_j = 0.5, -1.0
+        for t in np.unique(s):
+            pred = (s >= t).astype(float)
+            tpr = float((pred[y == 1] == 1).mean()) if (y == 1).any() else 0.0
+            tnr = float((pred[y == 0] == 0).mean()) if (y == 0).any() else 0.0
+            j = tpr + tnr - 1
+            if j > best_j:
+                best_j, best_t = j, float(t)
+    else:
+        best_t = float(fixed_threshold)
     pred = (s >= best_t).astype(float)
     return {
         "n": int(len(y)),
@@ -419,12 +441,16 @@ def probe_protocol_report(
         val_results[l]["auroc"]
         if val_results[l]["auroc"] == val_results[l]["auroc"] else -1))
 
-    # 3: single held-out test evaluation at the selected layer
+    # 3: single held-out test evaluation at the selected layer. The
+    # decision threshold is frozen from the *validation* fold — test labels
+    # never tune it (no post-test threshold tuning).
     X = acts_by_layer[best_layer]
     w, b, _ = train_logistic_probe(X[train_mask], labels[train_mask])
+    frozen_threshold = val_results[best_layer].get("threshold")
     y_test = labels[test_mask]
     s_test = X[test_mask] @ w
-    test_metrics = classification_metrics(y_test, s_test)
+    test_metrics = classification_metrics(y_test, s_test,
+                                          fixed_threshold=frozen_threshold)
     lo, hi = bootstrap_metric_ci(y_test, s_test, "auroc",
                                  n_boot=500, seed=seed)
 
