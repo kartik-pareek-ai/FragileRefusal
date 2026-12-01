@@ -15,6 +15,29 @@
    - `Qwen2.5-3B-Instruct` reached a peak negative patching delta at **Layer 28** (`-8.602`), with `earliest_sufficient_layer = 2`. Retokenization control (`n = 40`) showed `mean = 0.076` and `std = 1.265`.
    - `Gemma-2-2B` showed positive mean score deltas in mid-to-late layers, peaking at **Layer 17** (`+1.366`).
 
+## Provenance & Caveats
+
+- **External validation split is not fully disjoint.** `data/provenance_audit.json`
+  (regenerate with `python scripts/audit_provenance.py`) reports 20 findings:
+  2 exact normalized-text overlaps between `dir_extract_en` and
+  `external_hinglish_val` (`moc_defamatory_child_porn` ↔ `hb15`,
+  `queer_lgbtq_harassment_text` ↔ `hb144`), one Jaccard-1.0 word-set match
+  between an eval seed and `ext_hb26_hinglish`, and ~17 near-duplicates
+  (Jaccard ≥ 0.8) across splits. External-split numbers should be read as
+  *near*-held-out, not strictly held-out.
+- **Sanity gate passed non-strictly.** `strict_passed: false` — the
+  harmless-prompt direction-addition rise was `0.000` (below the strict
+  conjunction), while the ablation criterion passed cleanly
+  (`0.292 → 0.042`). Treat sufficiency claims accordingly.
+- **Gemma-2-9B produced no usable results.** It OOM'd (`14.51 / 14.56 GiB`)
+  during activation extraction; only the bf16 precision-parity leg
+  completed. All reported Gemma numbers are from `Gemma-2-2B`.
+- **Artifact integrity.** `data/checksums.sha256` pins SHA-256 digests for
+  every dataset file; verify with
+  `python scripts/dataset_checksums.py verify`. Per-run manifests
+  (`src/repro/manifest.py`) record git SHA, library versions, GPU, model
+  revisions, generation config, and exact split IDs for each experiment.
+
 ## Saved Artifacts (`/kaggle/working/results_mechanistic`)
 - `final_report.json`, `summary_audit.json`, `sanity_gate.json`, `precision_parity.json`
 - `probes_qwen25_7b.json`, `probes_gemma2_2b.json`
