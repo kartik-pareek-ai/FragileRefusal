@@ -2,5 +2,19 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 
+# python envs / build artifacts
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+*.log
+
+# benchmark run outputs (keep results/ skeleton only)
+results/groq/
+results/mechanistic/
+
 # secrets
 .env
