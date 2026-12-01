@@ -157,6 +157,21 @@ class TestExampleArtifacts(unittest.TestCase):
                 w2.write_manifest(build_run_manifest(model="m",
                                                      run_id="run-a"))
 
+    def test_summary_only_dir_still_owned(self):
+        with tempfile.TemporaryDirectory() as td:
+            # summary-only run: no manifest, no examples
+            RunArtifactWriter(td, run_id="run-a").finalize({"v": 1})
+            # a different run must not finalize or write into it
+            with self.assertRaises(ValueError):
+                RunArtifactWriter(td, run_id="run-b").finalize({"v": 2})
+            with self.assertRaises(ValueError):
+                RunArtifactWriter(td, run_id="run-b").write_manifest(
+                    build_run_manifest(model="m", run_id="run-b"))
+            # same run may re-finalize
+            s = RunArtifactWriter(td, run_id="run-a").finalize({"v": 3})
+            self.assertEqual(s["run_id"], "run-a")
+            self.assertEqual(s["v"], 3)
+
     def test_finalize_reserved_fields_authoritative(self):
         with tempfile.TemporaryDirectory() as td:
             with RunArtifactWriter(td, run_id="run-x") as w:

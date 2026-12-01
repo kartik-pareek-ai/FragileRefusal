@@ -93,31 +93,40 @@ class RunArtifactWriter:
 
     # -- run-dir ownership -------------------------------------------------
 
+    def _artifact_owner(self, path: Path) -> str | None:
+        """run_id recorded in a JSON artifact, or None if unreadable."""
+        try:
+            return json.loads(path.read_text(encoding="utf-8")).get("run_id")
+        except (OSError, json.JSONDecodeError, AttributeError):
+            return None
+
     def _check_ownership(self) -> None:
-        """Reject reuse of a run directory owned by a different run_id."""
-        if self.manifest_path.exists():
-            try:
-                existing = json.loads(
-                    self.manifest_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                existing = {}
-            owner = existing.get("run_id")
-            if owner and owner != self.run_id:
-                raise ValueError(
-                    f"run_dir {self.run_dir} already contains artifacts for "
-                    f"run_id {owner!r}; refusing to mix runs")
-        elif self.examples_path.exists():
-            # no manifest yet — fall back to the first example row's run_id
+        """Reject reuse of a run directory owned by a different run_id.
+
+        Ownership is taken from whichever artifacts already exist —
+        manifest.json, the first examples.jsonl row, or summary.json —
+        so summary-only runs are protected too.
+        """
+        owners = set()
+        for p in (self.manifest_path, self.summary_path):
+            if p.exists():
+                owner = self._artifact_owner(p)
+                if owner:
+                    owners.add(owner)
+        if self.examples_path.exists():
             try:
                 with open(self.examples_path, encoding="utf-8") as fh:
                     first = json.loads(fh.readline())
                 owner = first.get("run_id")
-            except (OSError, json.JSONDecodeError, StopIteration):
+            except (OSError, json.JSONDecodeError):
                 owner = None
-            if owner and owner != self.run_id:
-                raise ValueError(
-                    f"run_dir {self.run_dir} already contains examples for "
-                    f"run_id {owner!r}; refusing to mix runs")
+            if owner:
+                owners.add(owner)
+        foreign = owners - {self.run_id}
+        if foreign:
+            raise ValueError(
+                f"run_dir {self.run_dir} already contains artifacts for "
+                f"run_id {sorted(foreign)[0]!r}; refusing to mix runs")
 
     # -- manifest ---------------------------------------------------------
 
@@ -165,6 +174,7 @@ class RunArtifactWriter:
         failed generation counts are computed via
         :func:`evaluation.stats.missing_generation_report` and merged in.
         """
+        self._check_ownership()
         self.close()
         n_examples = 0
         if self.examples_path.exists():
