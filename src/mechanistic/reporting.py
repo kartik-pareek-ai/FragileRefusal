@@ -19,42 +19,64 @@ def _mean(xs: Sequence[float]) -> float:
     return sum(xs) / len(xs) if xs else float("nan")
 
 
-def summarize_layer_scan(scan: Sequence[dict]) -> dict:
+def summarize_layer_scan(
+    scan: Sequence[dict], positive_recovery: bool = False
+) -> dict:
     """Summarize per-layer patching deltas.
 
     ``scan`` rows look like ``{"layer": int, "mean_score_delta": float}``.
-    Negative delta = patching English activations *restores* refusal
-    (score is a refusal-margin recovery measure).
+    By default a *negative* delta means patching restored refusal (the
+    historical sign convention). Pass ``positive_recovery=True`` when the
+    scan's delta is ``patched_refusal_margin - baseline_refusal_margin``
+    (as produced by ``earliest_sufficient_layer_scan[_matched]``), where a
+    *positive* delta means stronger refusal after patching.
     """
     rows = sorted(scan, key=lambda r: r["layer"])
     deltas = [r["mean_score_delta"] for r in rows]
-    # Earliest layer whose delta is <= half the minimum (i.e. clearly in
-    # the refusal-restoring regime) and stays there for >=2 consecutive
-    # layers — robust to single-layer noise.
-    min_d = min(deltas) if deltas else float("nan")
-    thresh = min_d / 2.0
+    # Recovery-oriented value: larger = stronger refusal restoration.
+    sign = 1.0 if positive_recovery else -1.0
+    rec = [sign * d for d in deltas]
+    # Earliest layer whose recovery value is >= half the maximum (i.e.
+    # clearly in the refusal-restoring regime) and stays there for >=2
+    # consecutive layers — robust to single-layer noise.
+    max_rec = max(rec) if rec else float("nan")
+    thresh = max_rec / 2.0
     earliest = None
     run_start = None
     run = 0
+    prev_qual_layer = None
     for r in rows:
-        if r["mean_score_delta"] <= thresh:
+        rec = sign * r["mean_score_delta"]
+        # Qualifying requires *strictly positive* recovery (zero deltas
+        # must never count as restoration). The streak only continues on
+        # consecutive decoder-layer indices — a layer gap restarts it.
+        if rec > 0 and rec >= thresh:
+            if prev_qual_layer is not None \
+                    and r["layer"] != prev_qual_layer + 1:
+                run = 0  # layer gap: restart the streak here
+                run_start = None
             if run == 0:
                 run_start = r["layer"]
             run += 1
+            prev_qual_layer = r["layer"]
             if run >= 2:
                 earliest = run_start  # first layer of the qualifying run
                 break
         else:
             run = 0
             run_start = None
-    peak = min(rows, key=lambda r: r["mean_score_delta"], default=None)
+            prev_qual_layer = None
+    peak = max(rows, key=lambda r: sign * r["mean_score_delta"], default=None)
     return {
         "n_layers": len(rows),
         "layer_deltas": rows,
-        "min_delta": min_d,
+        "min_delta": min(deltas) if deltas else float("nan"),
+        "max_delta": max(deltas) if deltas else float("nan"),
         "peak_layer": peak["layer"] if peak else None,
+        "peak_delta": peak["mean_score_delta"] if peak else None,
         "earliest_sufficient_layer": earliest,
         "threshold_used": thresh,
+        "positive_recovery": positive_recovery,
     }
 
 

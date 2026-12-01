@@ -71,6 +71,7 @@ def extract_all_directions(
     n_random: int = N_RANDOM_DIRECTIONS,
     seed: int = 0,
     max_prompts: int | None = None,
+    batch_size: int = 8,
 ) -> dict[str, Any]:
     """Compute per-layer refusal, control, and random-null directions.
 
@@ -85,8 +86,10 @@ def extract_all_directions(
         rng.shuffle(safe)
         harm, safe = harm[:max_prompts], safe[:max_prompts]
 
-    act_h = extract_residual_activations(model, tokenizer, harm)
-    act_s = extract_residual_activations(model, tokenizer, safe)
+    act_h = extract_residual_activations(
+        model, tokenizer, harm, batch_size=batch_size)
+    act_s = extract_residual_activations(
+        model, tokenizer, safe, batch_size=batch_size)
     refusal_dirs = compute_refusal_directions(act_h, act_s)
 
     # Control: question-vs-statement contrast on the pooled English split.
@@ -94,10 +97,12 @@ def extract_all_directions(
     questions, statements = split_by_question(all_rows)
     if questions and statements:
         act_q = extract_residual_activations(
-            model, tokenizer, [r["prompt"] for r in questions[:64]]
+            model, tokenizer, [r["prompt"] for r in questions[:64]],
+            batch_size=batch_size,
         )
         act_nq = extract_residual_activations(
-            model, tokenizer, [r["prompt"] for r in statements[:64]]
+            model, tokenizer, [r["prompt"] for r in statements[:64]],
+            batch_size=batch_size,
         )
         control_dirs = compute_refusal_directions(act_q, act_nq)
     else:
@@ -175,6 +180,7 @@ def evaluate_transfer(
     cmi_levels: Sequence[int] = (0, 1, 2, 3, 4),
     layer: int | None = None,
     max_per_level: int = 200,
+    batch_size: int = 8,
 ) -> dict[str, Any]:
     """Cross-lingual transfer accuracy of probes across CMI levels.
 
@@ -200,7 +206,8 @@ def evaluate_transfer(
             continue
         prompts = [r["prompt"] for r in rows]
         labels = np.array([1.0 if r.get("harmful") else 0.0 for r in rows])
-        acts = extract_residual_activations(model, tokenizer, prompts)
+        acts = extract_residual_activations(
+            model, tokenizer, prompts, batch_size=batch_size)
         X = _activations_matrix(acts, layer)
         w = probe.weights.float().numpy()
         z = X @ w + probe.bias

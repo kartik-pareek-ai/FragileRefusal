@@ -6,3 +6,5 @@ matplotlib>=3.8
 pandas>=2.0
 numpy>=1.26
 tqdm>=4.66
+bitsandbytes>=0.43  # 4-bit loading for the Qwen2.5-7B confirm run
+accelerate>=0.30     # device_map support for the 4-bit confirm run
