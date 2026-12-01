@@ -219,14 +219,18 @@ three research questions under **one consistent protocol per model**:
 
 **Memory safety:** generation `batch_size` 1–2, activations moved to CPU
 immediately, `cleanup_gpu()` between every phase, `expandable_segments`
-allocator config.
+allocator config. The 4-bit confirm path additionally needs
+`bitsandbytes` + `accelerate` (in `requirements.txt`; the Kaggle notebook
+installs them in its setup cell).
 
 **Artifacts:** every run writes `manifest.json` (run ID, git SHA,
 library/GPU versions, model revisions, config), `examples.jsonl`
 (schema-tagged per-example rows incl. raw responses and errors),
 `summary.json` (phase briefs + missing/failed generation accounting +
 artifact SHA-256s), and `split_ids.json` (exact train/val/test scenario
-groups).
+groups). Each invocation gets a unique `run_id` subdirectory
+(`results/rq_matched/<model_key>/<run_id>/`), so retries never overwrite
+or collide with earlier artifacts.
 
 ```bash
 # Kaggle: notebooks/kaggle_rq_matched_audit.ipynb on T4x2

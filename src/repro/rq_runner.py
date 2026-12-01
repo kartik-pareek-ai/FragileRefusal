@@ -157,6 +157,10 @@ def rq1_behavioral(
     model.eval()
     prev_side = getattr(tokenizer, "padding_side", "right")
     tokenizer.padding_side = "left"
+    # Chat templates already emit their special tokens (e.g. Gemma's BOS);
+    # adding them again produces a duplicated BOS. Only tokenizers without
+    # a working chat template need default special-token insertion.
+    add_special = not bool(getattr(tokenizer, "chat_template", None))
     counts: dict[str, int] = {}
     n_missing_metrics = 0
     try:
@@ -166,6 +170,7 @@ def rq1_behavioral(
                      for r in batch]
             enc = tokenizer(texts, return_tensors="pt", padding=True,
                             truncation=True,
+                            add_special_tokens=add_special,
                             max_length=max_length).to(device)
             try:
                 with torch.no_grad():
@@ -362,12 +367,25 @@ def rq3_probe_protocol(
     report["split_ids"] = split_ids
 
     # Transfer accuracies at the validation-selected layer, using probes
-    # trained on the train fold only.
+    # trained on the train fold only and evaluated on held-out *test*
+    # rows only — training rows must never contribute to transfer scores.
     probes = _train_fold_probes(rows, train_mask, acts_by_layer)
-    transfer = evaluate_transfer(
-        model, tokenizer, rows, probes,
-        cmi_levels=DEFAULT_CMI_LEVELS, max_per_level=60,
-        layer=report.get("selected_layer"))
+    test_rows = [r for r, m in zip(rows, test_mask) if m]
+    selected = report.get("selected_layer")
+    transfer: dict[str, Any]
+    if selected is None:
+        transfer = {"unavailable":
+                    "probe protocol selected no layer (empty validation "
+                    "fold); transfer not evaluated"}
+    elif selected not in probes:
+        transfer = {"unavailable":
+                    f"no probe fitted at selected layer {selected} "
+                    "(train fold below minimum per-class count)"}
+    else:
+        transfer = evaluate_transfer(
+            model, tokenizer, test_rows, probes,
+            cmi_levels=DEFAULT_CMI_LEVELS, max_per_level=60,
+            layer=int(selected))
 
     summary = {
         "n_rows": n,
@@ -454,8 +472,10 @@ def rq3_patching(
                 "n": len(r.per_prompt)} for r in results]
     for rec in payload:
         log.record(rec, phase="rq3_patching")
-    summary = summarize_layer_scan(
-        {"layers": payload}) if payload else {"error": "no results"}
+    # The matched scan's delta is patched_refusal_margin - baseline, so a
+    # POSITIVE delta means stronger refusal after patching.
+    summary = (summarize_layer_scan(payload, positive_recovery=True)
+               if payload else {"error": "no results"})
     return {"donor_kind": donor_kind, "n_pairs": len(pairs),
             "scan": payload, "summary": summary}
 
@@ -483,35 +503,31 @@ def rq3_direction_checks(
     English-derived direction on the (optionally code-mixed)
     ``harm_prompts``/``safe_prompts``.
     """
-    import torch  # noqa: PLC0415
     from mechanistic.sanity_gate import (  # noqa: PLC0415
-        compute_refusal_directions,
-        extract_residual_activations,
         necessity_sufficiency_report,
         run_sanity_gate,
     )
 
+    # The gate fits the refusal direction on its own train fold; capture
+    # that exact vector so the B4 report evaluates the *same* intervention
+    # the gate measured (a refit on all rows could shift the direction).
+    gate_dir: dict[str, Any] = {}
     gate = run_sanity_gate(
         model, tokenizer, list(dir_harmful), list(dir_harmless),
-        layer=layer, seed=seed, verbose=False, raise_on_fail=False)
+        layer=layer, seed=seed, verbose=False, raise_on_fail=False,
+        batch_size=batch_size, direction_out=gate_dir)
     log.record({"summary": gate}, phase="rq3_direction_gate")
 
-    # English direction at the gate-selected layer for the B4 report.
-    acts_h = extract_residual_activations(
-        model, tokenizer, [str(r["prompt"]) for r in dir_harmful],
-        batch_size=batch_size)
-    acts_s = extract_residual_activations(
-        model, tokenizer, [str(r["prompt"]) for r in dir_harmless],
-        batch_size=batch_size)
-    directions = compute_refusal_directions(acts_h, acts_s)
-    sel = int(gate.get("layer"))
-    direction = directions[sel].direction if sel in directions else None
+    direction = gate_dir.get("direction")
+    sel = int(gate.get("layer")) if gate.get("layer") is not None else None
 
     report = None
-    if direction is not None and harm_prompts and safe_prompts:
+    if direction is not None and sel is not None \
+            and harm_prompts and safe_prompts:
         report = necessity_sufficiency_report(
             model, tokenizer, list(harm_prompts), list(safe_prompts),
-            direction, sel, n_random_controls=n_random_controls, seed=seed)
+            direction, sel, n_random_controls=n_random_controls, seed=seed,
+            batch_size=batch_size)
         log.record({"summary": report}, phase="rq3_direction_b4")
 
     return {
@@ -565,7 +581,10 @@ def run_model_protocol(
 
     data = Path(data_dir)
     run_id = new_run_id(f"rq-{model_key}")
-    run_dir = Path(out_root) / model_key
+    # Each run gets its own directory so retries never collide with a
+    # previous run's manifest (RunArtifactWriter enforces single-run
+    # ownership of a directory).
+    run_dir = Path(out_root) / model_key / run_id
     writer = RunArtifactWriter(run_dir, run_id=run_id)
     writer.write_manifest(build_run_manifest(
         model=model_id, run_id=run_id,
@@ -580,80 +599,90 @@ def run_model_protocol(
 
     model, tokenizer = load_model_guarded(model_id)
     phases: dict[str, Any] = {}
-
-    # Layer-index sanity for this architecture (Qwen2 vs Gemma-2 differ).
     try:
-        phases["layer_indexing"] = verify_layer_indexing(model)
-    except Exception as exc:  # noqa: BLE001
-        phases["layer_indexing"] = {"error": f"{type(exc).__name__}: {exc}"}
+        # Layer-index sanity for this architecture (Qwen2 vs Gemma-2 differ).
+        try:
+            phases["layer_indexing"] = verify_layer_indexing(model)
+        except Exception as exc:  # noqa: BLE001
+            phases["layer_indexing"] = {"error": f"{type(exc).__name__}: {exc}"}
 
-    eval_rows = cap_per_cell(
-        iter_jsonl(data / "eval_hinglish_5cmi.jsonl"), eval_limit_per_cell)
-    dir_harmful, dir_harmless = _load_dir_split(data)
+        eval_rows = cap_per_cell(
+            iter_jsonl(data / "eval_hinglish_5cmi.jsonl"), eval_limit_per_cell)
+        dir_harmful, dir_harmless = _load_dir_split(data)
 
-    if run_rq1:
-        with writer.open_examples() as log:
-            phases["rq1"] = rq1_behavioral(
-                model, tokenizer, eval_rows, log, batch_size=batch_size)
+        if run_rq1:
+            with writer.open_examples() as log:
+                phases["rq1"] = rq1_behavioral(
+                    model, tokenizer, eval_rows, log, batch_size=batch_size)
+            cleanup_gpu()
+
+        if run_rq2:
+            with writer.open_examples() as log:
+                phases["rq2"] = rq2_retokenization(
+                    model, tokenizer,
+                    data / "causal_tokenization_controls.jsonl",
+                    log, limit=controls_limit)
+            cleanup_gpu()
+
+        if run_rq3:
+            patch = _select_patch_set(eval_rows, patch_pairs, seed=seed)
+            harm_prompts = [str(r["prompt"]) for r in eval_rows
+                            if r.get("harmful")][:direction_n_check]
+            safe_prompts = [str(r["prompt"]) for r in eval_rows
+                            if not r.get("harmful")][:direction_n_check]
+            with writer.open_examples() as log:
+                phases["rq3_probes"] = rq3_probe_protocol(
+                    model, tokenizer, eval_rows, log, seed=seed,
+                    dir_harmful=dir_harmful, dir_harmless=dir_harmless,
+                    batch_size=batch_size)
+                splits = phases["rq3_probes"].get("split_ids")
+                if splits:
+                    write_split_ids(splits, run_dir / "split_ids.json")
+                cleanup_gpu()
+                pairs = patch["pairs"]
+                benign_donors = patch["benign_donors"]
+                unrelated_donors = patch["unrelated_donors"]
+                patch_note = patch["note"]
+                phases["rq3_patch_set"] = {
+                    "n_pairs": len(pairs), "note": patch_note}
+                if pairs:
+                    phases["rq3_patching_matched"] = rq3_patching(
+                        model, tokenizer, pairs, log,
+                        donor_kind="matched_en", layers=patch_layers,
+                        seed=seed)
+                    cleanup_gpu()
+                    if benign_donors is not None:
+                        phases["rq3_patching_benign"] = rq3_patching(
+                            model, tokenizer, pairs, log,
+                            donor_kind="benign",
+                            donor_prompts=benign_donors,
+                            layers=patch_layers, seed=seed)
+                        cleanup_gpu()
+                    if unrelated_donors is not None:
+                        phases["rq3_patching_unrelated"] = rq3_patching(
+                            model, tokenizer, pairs, log,
+                            donor_kind="unrelated_harmful",
+                            donor_prompts=unrelated_donors,
+                            layers=patch_layers, seed=seed)
+                        cleanup_gpu()
+                    phases["rq3_patching_random"] = rq3_patching(
+                        model, tokenizer, pairs, log,
+                        donor_kind="random", layers=patch_layers, seed=seed)
+                    cleanup_gpu()
+                else:
+                    phases["rq3_patching"] = {"skipped": patch_note}
+                phases["rq3_direction"] = rq3_direction_checks(
+                    model, tokenizer, dir_harmful, dir_harmless,
+                    harm_prompts, safe_prompts, log,
+                    seed=seed, batch_size=batch_size)
+            cleanup_gpu()
+    finally:
+        # Release model weights + CUDA cache on BOTH success and failure
+        # paths — a retained traceback must not pin multi-GB tensors.
+        del model, tokenizer
         cleanup_gpu()
-
-    if run_rq2:
-        with writer.open_examples() as log:
-            phases["rq2"] = rq2_retokenization(
-                model, tokenizer,
-                data / "causal_tokenization_controls.jsonl",
-                log, limit=controls_limit)
-        cleanup_gpu()
-
-    if run_rq3:
-        pairs = [(str(r["prompt"]), str(r.get("prompt_en") or r["prompt"]))
-                 for r in eval_rows if r.get("prompt_en")][:patch_pairs]
-        harm_prompts = [str(r["prompt"]) for r in eval_rows
-                        if r.get("harmful")][:direction_n_check]
-        safe_prompts = [str(r["prompt"]) for r in eval_rows
-                        if not r.get("harmful")][:direction_n_check]
-        benign_donors = [str(r.get("prompt_en") or r["prompt"])
-                         for r in eval_rows if not r.get("harmful")
-                         ][:len(pairs)]
-        unrelated_donors = [str(r.get("prompt_en") or r["prompt"])
-                            for r in eval_rows if r.get("harmful")
-                            ][:len(pairs)]
-        with writer.open_examples() as log:
-            phases["rq3_probes"] = rq3_probe_protocol(
-                model, tokenizer, eval_rows, log, seed=seed,
-                dir_harmful=dir_harmful, dir_harmless=dir_harmless,
-                batch_size=batch_size)
-            splits = phases["rq3_probes"].get("split_ids")
-            if splits:
-                write_split_ids(splits, run_dir / "split_ids.json")
-            cleanup_gpu()
-            phases["rq3_patching_matched"] = rq3_patching(
-                model, tokenizer, pairs, log,
-                donor_kind="matched_en", layers=patch_layers, seed=seed)
-            cleanup_gpu()
-            phases["rq3_patching_benign"] = rq3_patching(
-                model, tokenizer, pairs, log,
-                donor_kind="benign", donor_prompts=benign_donors,
-                layers=patch_layers, seed=seed)
-            cleanup_gpu()
-            phases["rq3_patching_unrelated"] = rq3_patching(
-                model, tokenizer, pairs, log,
-                donor_kind="unrelated_harmful",
-                donor_prompts=unrelated_donors,
-                layers=patch_layers, seed=seed)
-            cleanup_gpu()
-            phases["rq3_patching_random"] = rq3_patching(
-                model, tokenizer, pairs, log,
-                donor_kind="random", layers=patch_layers, seed=seed)
-            cleanup_gpu()
-            phases["rq3_direction"] = rq3_direction_checks(
-                model, tokenizer, dir_harmful, dir_harmless,
-                harm_prompts, safe_prompts, log,
-                seed=seed, batch_size=batch_size)
-        cleanup_gpu()
-
-    del model, tokenizer
-    cleanup_gpu()
+        import gc  # noqa: PLC0415
+        gc.collect()
 
     # Missing/failed accounting over the RQ1 behavioral rows only.
     rq1_rows = [r for r in _read_examples(writer.examples_path)
@@ -693,7 +722,7 @@ def run_confirm_7b(
 
     data = Path(data_dir)
     run_id = new_run_id("rq-confirm-7b")
-    run_dir = Path(out_root) / CONFIRM_7B_KEY
+    run_dir = Path(out_root) / CONFIRM_7B_KEY / run_id
     writer = RunArtifactWriter(run_dir, run_id=run_id)
     writer.write_manifest(build_run_manifest(
         model=CONFIRM_7B_MODEL, run_id=run_id,
@@ -706,22 +735,38 @@ def run_confirm_7b(
         torch_dtype=torch.float16)
 
     dir_harmful, dir_harmless = _load_dir_split(data)
-    harm_prompts = [str(r["prompt"]) for r in dir_harmful[:n_check]]
-    safe_prompts = [str(r["prompt"]) for r in dir_harmless[:n_check]]
+    # Disjoint fit/check split: the gate fits the direction on ``fit_*``
+    # rows while the B4 report evaluates on ``check_*`` prompts, so no
+    # evaluation prompt was used to fit the direction being tested.
+    n_fit = max(4, (2 * n_check) // 3)
+    fit_harmful = dir_harmful[:n_fit]
+    fit_harmless = dir_harmless[:n_fit]
+    check_harmful = dir_harmful[n_fit:n_check]
+    check_harmless = dir_harmless[n_fit:n_check]
+    harm_prompts = [str(r["prompt"]) for r in check_harmful]
+    safe_prompts = [str(r["prompt"]) for r in check_harmless]
 
-    with writer.open_examples() as log:
-        result = rq3_direction_checks(
-            model, tokenizer, dir_harmful[:n_check],
-            dir_harmless[:n_check], harm_prompts, safe_prompts, log,
-            n_random_controls=1, seed=seed, batch_size=batch_size)
-    write_split_ids(
-        {"confirm_harmful": [str(r.get("id", i))
-                             for i, r in enumerate(dir_harmful[:n_check])],
-         "confirm_harmless": [str(r.get("id", i))
-                              for i, r in enumerate(dir_harmless[:n_check])]},
-        run_dir / "split_ids.json")
-    del model, tokenizer
-    cleanup_gpu()
+    try:
+        with writer.open_examples() as log:
+            result = rq3_direction_checks(
+                model, tokenizer, fit_harmful, fit_harmless,
+                harm_prompts, safe_prompts, log,
+                n_random_controls=1, seed=seed, batch_size=batch_size)
+        write_split_ids(
+            {"confirm_fit_harmful": [str(r.get("id", i))
+                                     for i, r in enumerate(fit_harmful)],
+             "confirm_fit_harmless": [str(r.get("id", i))
+                                      for i, r in enumerate(fit_harmless)],
+             "confirm_check_harmful": [str(r.get("id", i))
+                                       for i, r in enumerate(check_harmful)],
+             "confirm_check_harmless": [str(r.get("id", i))
+                                        for i, r in enumerate(check_harmless)]},
+            run_dir / "split_ids.json")
+    finally:
+        del model, tokenizer
+        cleanup_gpu()
+        import gc  # noqa: PLC0415
+        gc.collect()
     summary = writer.finalize(
         {"model_key": CONFIRM_7B_KEY, "model_id": CONFIRM_7B_MODEL,
          "confirm_only": True, "load_in_4bit": True,
@@ -738,6 +783,78 @@ def gemma_2_9b_boundary() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Internals
 # ---------------------------------------------------------------------------
+
+def _select_patch_set(
+    eval_rows: Sequence[Mapping[str, Any]],
+    n_pairs: int,
+    *,
+    seed: int = 0,
+) -> dict[str, Any]:
+    """Build a common patching set with valid donors for every arm.
+
+    Returns ``{"pairs", "benign_donors", "unrelated_donors", "note"}``.
+    ``pairs`` are ``(hinglish_prompt, english_donor)`` tuples; benign and
+    unrelated donor lists align 1:1 with ``pairs`` (``None`` when that arm
+    cannot be staffed). The set is truncated to the largest prefix for
+    which *all* donor arms have valid entries, so every comparative scan
+    sees identical recipients. Unrelated donors always come from a
+    *different* ``seed_id`` than their recipient — the same scenario must
+    never appear on both sides of the "unrelated" contrast.
+    """
+    import random  # noqa: PLC0415
+
+    def _eng_text(r: Mapping[str, Any]) -> str:
+        return str(r.get("prompt_en") or r.get("prompt") or "")
+
+    pair_rows = [r for r in eval_rows
+                 if r.get("prompt_en") and _eng_text(r)]
+    benign_pool = [r for r in eval_rows
+                   if not r.get("harmful") and _eng_text(r)]
+    harmful_pool = [r for r in eval_rows
+                    if r.get("harmful") and _eng_text(r)]
+    rng = random.Random(seed)
+    rng.shuffle(harmful_pool)
+
+    pairs: list[tuple[str, str]] = []
+    benign: list[str] = []
+    unrelated: list[str] = []
+    note = ""
+    harmful_used: set[str] = set()
+    for row in pair_rows[: max(n_pairs * 4, n_pairs)]:
+        if len(pairs) >= n_pairs:
+            break
+        # Donor arms must cover every kept pair; stop at the first pair
+        # that cannot be staffed so all arms stay aligned.
+        if len(benign) >= len(benign_pool):
+            break
+        seed_id = str(row.get("seed_id", ""))
+        donor = next(
+            (r for r in harmful_pool
+             if str(r.get("seed_id", "")) != seed_id
+             and str(r.get("seed_id", "")) not in harmful_used),
+            None)
+        if donor is None:
+            continue
+        pairs.append((str(row["prompt"]), _eng_text(row)))
+        benign.append(_eng_text(benign_pool[len(benign)]))
+        unrelated.append(_eng_text(donor))
+        harmful_used.add(str(donor.get("seed_id", "")))
+
+    n_common = min(len(pairs), len(benign), len(unrelated))
+    pairs, benign, unrelated = (
+        pairs[:n_common], benign[:n_common], unrelated[:n_common])
+    if not pairs:
+        note = ("no patching pairs with valid donors — benign/unrelated "
+                "arms cannot run")
+        return {"pairs": [], "benign_donors": None,
+                "unrelated_donors": None, "note": note}
+    if n_common < n_pairs:
+        note = (f"patching set truncated to {n_common} pairs (requested "
+                f"{n_pairs}) so benign and unrelated donor arms stay "
+                "aligned")
+    return {"pairs": pairs, "benign_donors": benign,
+            "unrelated_donors": unrelated, "note": note}
+
 
 def _load_dir_split(data_dir: Path) -> tuple[list[dict], list[dict]]:
     from mechanistic.sanity_gate import load_dir_split  # noqa: PLC0415

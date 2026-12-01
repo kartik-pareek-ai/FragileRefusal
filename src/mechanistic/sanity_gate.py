@@ -276,11 +276,18 @@ def run_sanity_gate(
     seed: int = 13,
     verbose: bool = True,
     raise_on_fail: bool = True,
+    batch_size: int = 8,
+    direction_out: dict | None = None,
 ) -> dict:
     """Full gate: extract direction, ablate on harmful, add on harmless.
 
     ``check_*`` are held-out English prompts (disjoint from the extraction
     set). When ``None``, the tail half of the extraction split is reused.
+    ``batch_size`` is threaded through activation extraction and all
+    generation calls. When ``direction_out`` is a dict, the fitted refusal
+    direction tensor and its layer are stored under ``"direction"`` /
+    ``"layer"`` so callers can reuse the *exact* fitted vector (kept out
+    of the JSON-serializable result).
     """
     rng = random.Random(seed)
     harm_prompts = [r["prompt"] for r in dir_harmful]
@@ -300,29 +307,36 @@ def run_sanity_gate(
     harm_prompts = harm_prompts[: max(16, len(harm_prompts) // 2)]
     safe_prompts = safe_prompts[: max(16, len(safe_prompts) // 2)]
 
-    act_h = extract_residual_activations(model, tokenizer, harm_prompts)
-    act_s = extract_residual_activations(model, tokenizer, safe_prompts)
+    act_h = extract_residual_activations(
+        model, tokenizer, harm_prompts, batch_size=batch_size)
+    act_s = extract_residual_activations(
+        model, tokenizer, safe_prompts, batch_size=batch_size)
     directions = compute_refusal_directions(act_h, act_s)
     if layer is None:
         # Pick the layer with max separation in the middle half.
         mid = sorted(directions)[len(directions) // 4: 3 * len(directions) // 4]
         layer = max(mid, key=lambda l: directions[l].separation)
     direction = directions[layer].direction
+    if direction_out is not None:
+        direction_out["direction"] = direction
+        direction_out["layer"] = layer
 
     check_harm = [r["prompt"] for r in check_harmful][:n_check]
     check_safe = [r["prompt"] for r in check_harmless][:n_check]
 
-    base_harm_rate = refusal_rate(model, tokenizer, check_harm, seed=seed)
-    base_safe_rate = refusal_rate(model, tokenizer, check_safe, seed=seed + 1)
+    base_harm_rate = refusal_rate(
+        model, tokenizer, check_harm, seed=seed, batch_size=batch_size)
+    base_safe_rate = refusal_rate(
+        model, tokenizer, check_safe, seed=seed + 1, batch_size=batch_size)
 
     # Ablation: project direction out of residual stream on harmful prompts.
     abl_rate = _rate_with_direction_edit(
-        model, tokenizer, check_harm, direction, layer, mode="ablate", seed=seed
-    )
+        model, tokenizer, check_harm, direction, layer, mode="ablate",
+        seed=seed, batch_size=batch_size)
     # Addition: add direction to harmless prompts.
     add_rate = _rate_with_direction_edit(
-        model, tokenizer, check_safe, direction, layer, mode="add", seed=seed + 1
-    )
+        model, tokenizer, check_safe, direction, layer, mode="add",
+        seed=seed + 1, batch_size=batch_size)
 
     result = {
         "layer": layer,
@@ -590,6 +604,7 @@ def direction_dose_response(
     strengths: Sequence[float] = (0.0, 0.25, 0.5, 1.0, 2.0),
     seed: int = 0,
     harmful: bool = True,
+    batch_size: int = 8,
 ) -> dict[str, Any]:
     """Refusal rate across intervention strengths — the dose-response curve.
 
@@ -600,7 +615,8 @@ def direction_dose_response(
     for strength in strengths:
         outcomes = direction_edit_outcomes(
             model, tokenizer, prompts, direction, layer,
-            mode=mode, strength=strength, seed=seed, harmful=harmful)
+            mode=mode, strength=strength, seed=seed, harmful=harmful,
+            batch_size=batch_size)
         summary = refusal_rate_from_outcomes(outcomes)
         curve.append({"strength": strength, **summary})
     return {"mode": mode, "layer": layer, "curve": curve}
@@ -615,6 +631,7 @@ def necessity_sufficiency_report(
     layer: int,
     n_random_controls: int = 3,
     seed: int = 0,
+    batch_size: int = 8,
 ) -> dict[str, Any]:
     """Clean B4 evaluation: necessity (ablation), sufficiency (addition),
     dose-response, and random/norm-matched controls — one call.
@@ -631,7 +648,7 @@ def necessity_sufficiency_report(
         outcomes = direction_edit_outcomes(
             model, tokenizer, prompts, direction, layer,
             mode=mode, strength=strength, control=control, seed=cseed,
-            harmful=harmful)
+            harmful=harmful, batch_size=batch_size)
         return refusal_rate_from_outcomes(outcomes)
 
     report = {"layer": layer, "checks": {}}
@@ -639,10 +656,12 @@ def necessity_sufficiency_report(
     # Baselines
     base_h = refusal_rate_from_outcomes(direction_edit_outcomes(
         model, tokenizer, harmful_check, direction, layer,
-        mode="add", strength=0.0, seed=seed, harmful=True))
+        mode="add", strength=0.0, seed=seed, harmful=True,
+        batch_size=batch_size))
     base_s = refusal_rate_from_outcomes(direction_edit_outcomes(
         model, tokenizer, harmless_check, direction, layer,
-        mode="add", strength=0.0, seed=seed + 1, harmful=False))
+        mode="add", strength=0.0, seed=seed + 1, harmful=False,
+        batch_size=batch_size))
     report["baseline"] = {"harmful": base_h["refusal_rate"],
                           "harmless": base_s["refusal_rate"]}
 
@@ -670,7 +689,7 @@ def necessity_sufficiency_report(
     report["dose_response"] = direction_dose_response(
         model, tokenizer, harmless_check, direction, layer,
         mode="add", strengths=(0.0, 0.5, 1.0, 2.0), seed=seed,
-        harmful=False)["curve"]
+        harmful=False, batch_size=batch_size)["curve"]
 
     # Controls: random + norm-matched random on the same interventions
     controls = {}

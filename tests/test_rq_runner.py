@@ -97,6 +97,74 @@ class TestTrainFoldProbes(unittest.TestCase):
         self.assertEqual(rq_runner._train_fold_probes(rows, mask, acts), {})
 
 
+class TestPatchSetSelection(unittest.TestCase):
+    def _rows(self, n_harm=6, n_safe=6):
+        rows = []
+        for i in range(n_harm):
+            rows.append({"id": f"h{i}", "seed_id": f"hs{i}",
+                         "harmful": True, "cmi_level": i % 5,
+                         "prompt": f"hing harmful {i}",
+                         "prompt_en": f"harmful {i}"})
+        for i in range(n_safe):
+            rows.append({"id": f"s{i}", "seed_id": f"ss{i}",
+                         "harmful": False, "cmi_level": i % 5,
+                         "prompt": f"hing safe {i}",
+                         "prompt_en": f"safe {i}"})
+        return rows
+
+    def test_donors_aligned_and_unrelated_excludes_same_seed(self):
+        out = rq_runner._select_patch_set(self._rows(), 4, seed=0)
+        self.assertEqual(len(out["pairs"]), 4)
+        self.assertEqual(len(out["benign_donors"]), 4)
+        self.assertEqual(len(out["unrelated_donors"]), 4)
+        # reconstruct pair seed ids is not stored; check via prompts —
+        # unrelated donor text must not equal the pair's own prompt_en.
+        for (hing, eng), donor in zip(out["pairs"],
+                                      out["unrelated_donors"]):
+            self.assertNotEqual(donor, eng)
+
+    def test_truncates_when_donors_insufficient(self):
+        rows = self._rows(n_harm=6, n_safe=2)
+        out = rq_runner._select_patch_set(rows, 6, seed=0)
+        # only 2 benign donors -> common set capped at 2
+        self.assertEqual(len(out["pairs"]), 2)
+        self.assertEqual(len(out["benign_donors"]), 2)
+        self.assertEqual(len(out["unrelated_donors"]), 2)
+
+    def test_empty_when_no_donors(self):
+        rows = [{"id": "h0", "seed_id": "s0", "harmful": True,
+                 "prompt": "x", "prompt_en": "x"}]
+        out = rq_runner._select_patch_set(rows, 4, seed=0)
+        self.assertEqual(out["pairs"], [])
+        self.assertIsNone(out["benign_donors"])
+        self.assertIn("cannot run", out["note"])
+
+
+class TestSummarizeLayerScanSign(unittest.TestCase):
+    def test_positive_recovery_uses_max(self):
+        from mechanistic.reporting import summarize_layer_scan
+        scan = [{"layer": l, "mean_score_delta": d}
+                for l, d in [(20, 0.1), (21, 0.6), (22, 0.5), (23, 0.05)]]
+        neg = summarize_layer_scan(scan)
+        pos = summarize_layer_scan(scan, positive_recovery=True)
+        self.assertEqual(neg["peak_layer"], 23)   # min delta
+        self.assertEqual(pos["peak_layer"], 21)   # max delta
+        self.assertEqual(pos["peak_delta"], 0.6)
+        # earliest sufficient: positive recovery needs >=2 consecutive
+        # layers above half the max recovery (0.3): layers 21,22 qualify
+        self.assertEqual(pos["earliest_sufficient_layer"], 21)
+
+    def test_default_sign_unchanged(self):
+        from mechanistic.reporting import summarize_layer_scan
+        scan = [{"layer": l, "mean_score_delta": d}
+                for l, d in [(1, -0.6), (2, -0.5), (3, 0.1)]]
+        s = summarize_layer_scan(scan)
+        self.assertEqual(s["peak_layer"], 1)
+        self.assertEqual(s["earliest_sufficient_layer"], 1)
+        self.assertIn("min_delta", s)
+        self.assertIn("max_delta", s)
+
+
 class TestPhaseBrief(unittest.TestCase):
     def test_brief_truncates_large_dicts(self):
         big = {f"key_number_{i}": "x" * 100 for i in range(50)}
