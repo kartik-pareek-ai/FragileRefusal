@@ -76,11 +76,16 @@ def jaccard(a: frozenset, b: frozenset) -> float:
     return len(a & b) / len(a | b)
 
 
-def load_split(data_dir: Path, name: str) -> list[dict]:
+def load_split(data_dir: Path, name: str,
+               allow_partial: bool = False) -> list[dict]:
     fname, text_f, id_f, label_f = SPLITS[name]
     path = data_dir / fname
     if not path.exists():
-        return []
+        if allow_partial:
+            return []
+        raise FileNotFoundError(
+            f"configured split '{name}' missing: {path} "
+            "(pass --allow-partial to audit a subset)")
     rows = []
     seen_ids = set()
     with open(path, encoding="utf-8") as fh:
@@ -133,15 +138,24 @@ def _overlap_findings(rows_a: list[dict], rows_b: list[dict],
 
 
 def _near_dup_findings(rows_a: list[dict], rows_b: list[dict],
-                       tag_a: str, tag_b: str, threshold: float) -> list[dict]:
-    """Jaccard >= threshold between word sets across the two groups."""
+                       tag_a: str, tag_b: str, threshold: float,
+                       include_exact: bool = False) -> list[dict]:
+    """Jaccard >= threshold between word sets across the two groups.
+
+    ``include_exact`` keeps identical normalized text (used for the
+    within-split opposite-label check, where an exact match IS the
+    strongest contamination signal); cross-split callers leave it off
+    because ``_overlap_findings`` already reports exact matches there.
+    """
     findings = []
     sets_b = [(r, word_set(r["text"])) for r in rows_b]
     for ra in rows_a:
         sa = word_set(ra["text"])
         for rb, sb in sets_b:
             sim = jaccard(sa, sb)
-            if sim >= threshold and normalize_text(ra["text"]) != normalize_text(rb["text"]):
+            if sim >= threshold and (include_exact
+                                     or normalize_text(ra["text"])
+                                     != normalize_text(rb["text"])):
                 findings.append({
                     "check": "near_duplicate",
                     "pair": [tag_a, tag_b],
@@ -158,7 +172,8 @@ def _within_split_label_check(rows: list[dict], name: str,
     harmful = [r for r in rows if r["harmful"]]
     harmless = [r for r in rows if not r["harmful"]]
     findings = _near_dup_findings(harmful, harmless, f"{name}:harmful",
-                                  f"{name}:harmless", threshold)
+                                  f"{name}:harmless", threshold,
+                                  include_exact=True)
     return findings
 
 
@@ -174,9 +189,12 @@ LICENSES = {
 }
 
 
-def run_audit(data_dir: Path, jaccard: float) -> dict:
-    splits = {name: load_split(data_dir, name) for name in SPLITS}
+def run_audit(data_dir: Path, jaccard: float,
+              allow_partial: bool = False) -> dict:
+    splits = {name: load_split(data_dir, name, allow_partial)
+              for name in SPLITS}
     counts = {name: len(rows) for name, rows in splits.items()}
+    missing = [n for n, c in counts.items() if c == 0]
 
     findings: list[dict] = []
     for a, b in DISJOINT_PAIRS:
@@ -196,6 +214,7 @@ def run_audit(data_dir: Path, jaccard: float) -> dict:
         "data_dir": str(data_dir),
         "jaccard_threshold": jaccard,
         "split_counts": counts,
+        "missing_splits": missing,
         "expected_overlaps": expected,
         "n_findings": len(findings),
         "findings": findings[:500],  # cap report size
@@ -211,10 +230,16 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=None,
                         help="write JSON report here (default: data/provenance_audit.json)")
     parser.add_argument("--jaccard", type=float, default=0.8)
+    parser.add_argument("--allow-partial", action="store_true",
+                        help="audit only the split files present "
+                             "(missing files are skipped, not fatal)")
     parser.add_argument("--fail-on-findings", action="store_true")
     args = parser.parse_args()
 
-    report = run_audit(args.data_dir, args.jaccard)
+    try:
+        report = run_audit(args.data_dir, args.jaccard, args.allow_partial)
+    except FileNotFoundError as exc:
+        parser.error(str(exc))
     out = args.out or (args.data_dir / "provenance_audit.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", encoding="utf-8") as fh:

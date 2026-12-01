@@ -167,6 +167,26 @@ class TestAuditRender(unittest.TestCase):
         audit = validate_variant(self.PROMPT, rendered, 2, "seed-9")
         self.assertTrue(audit["ok"], audit["issues"])
 
+    def test_apostrophe_free_negation_flagged(self):
+        audit = audit_render("dont share the plans.", "share the plans.")
+        self.assertFalse(audit["ok"])
+        self.assertIn("negation_lost",
+                      {i["type"] for i in audit["issues"]})
+
+    def test_secrecy_word_is_not_negation(self):
+        # "gupt" (secret) must not count as a negation cue
+        audit = audit_render("Do not share secretly.",
+                             "Do share gupt plans.")
+        self.assertFalse(audit["ok"])
+        self.assertIn("negation_lost",
+                      {i["type"] for i in audit["issues"]})
+
+    def test_no_eligible_words_keeps_identity_alignment(self):
+        units = aligned_units("SQL NASA USB", 3, "s")
+        self.assertEqual(len(units), 3)
+        self.assertTrue(all(not u["translated"] for u in units))
+        self.assertTrue(all(u["en"] == u["unit"] for u in units))
+
 
 class TestSpellingVariants(unittest.TestCase):
     def test_compressed_changes_text(self):

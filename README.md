@@ -161,7 +161,7 @@ python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
 │   └── error_analysis.py        # error taxonomy charts
 ├── scripts/{build_causal_safety_dataset,smoke_mechanistic,audit_provenance,...}.py
 ├── notebooks/kaggle_mechanistic_audit.ipynb
-├── tests/                       # unittest suite (106 tests)
+├── tests/                       # unittest suite (112 tests)
 ├── results/                     # legacy eval outputs (.gitkeep only;
 │                                #   run artifacts are gitignored)
 ├── RESULTS_SUMMARY.md           # Kaggle T4x2 audit findings

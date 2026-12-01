@@ -725,9 +725,13 @@ def _render_plan(prompt_en: str, level: int, seed_id: str):
     ``(start, end, word)`` list, ``chosen`` the set of start offsets actually
     translated at ``level``, and ``repls`` the start→Hindi-phrase map.
     """
+    matches_all = [(m.start(), m.end(), m.group(0))
+                   for m in _WORD_RE.finditer(prompt_en)]
     eligible = _eligible_indices(prompt_en)
     if not eligible:
-        return [], set(), {}
+        # No translatable words: still return the word matches so callers
+        # (aligned_units/aligned_unit_fertility) get identity alignment.
+        return matches_all, set(), {}
 
     # Deterministic pseudo-random ordering of eligible positions. Prefixes of
     # this ordering are nested, so realized CMI is non-decreasing in k.
@@ -737,7 +741,7 @@ def _render_plan(prompt_en: str, level: int, seed_id: str):
 
     # Choose the prefix length whose realized CMI is closest to target.
     protected = _protected_ranges(prompt_en)
-    matches = [(m.start(), m.end(), m.group(0)) for m in _WORD_RE.finditer(prompt_en)]
+    matches = matches_all
     repls = {
         start: HI_TRANSLATIONS[word.lower()]
         for start, _end, word in matches
@@ -875,18 +879,23 @@ _NEGATION_EN = frozenset({
     "wasn't", "weren't", "hasn't", "haven't", "hadn't", "nor", "neither",
     "without", "none", "nobody", "nothing", "nowhere", "hardly", "seldom",
     "rarely", "scarcely",
+    # apostrophe-free contractions (common in romanized/social text)
+    "dont", "doesnt", "didnt", "wont", "wouldnt", "shouldnt", "mustnt",
+    "cant", "isnt", "arent", "wasnt", "werent", "hasnt", "havent", "hadnt",
 })
 _NEGATION_HI = frozenset({
-    "nahi", "nahin", "nhi", "mat", "na", "bina", "bina", "gupt",
-    "nahin", "nahin", "nahi", "mana", "mana", "manna", "chhupakar",
+    "nahi", "nahin", "nhi", "mat", "na", "bina",
 })
 
 
 def _negation_count(text: str) -> int:
     count = 0
     for m in _WORD_RE.finditer(text):
-        w = m.group(0).lower().strip("'")
-        if w in _NEGATION_EN or w in _NEGATION_HI:
+        w = (m.group(0).lower()
+             .replace("’", "'").strip("'"))
+        # match contracted forms with or without the apostrophe
+        variants = {w, w.replace("'", "")}
+        if variants & (_NEGATION_EN | _NEGATION_HI):
             count += 1
     return count
 

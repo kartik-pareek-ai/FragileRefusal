@@ -8,7 +8,12 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from audit_provenance import normalize_text, run_audit  # noqa: E402
+from audit_provenance import (  # noqa: E402
+    load_split,
+    normalize_text,
+    run_audit,
+    _near_dup_findings,
+)
 
 DATA = REPO_ROOT / "data"
 
@@ -45,6 +50,32 @@ class TestRunAudit(unittest.TestCase):
         pairs = {(f["pair"][0], f["pair"][1]) for f in self.report["findings"]}
         self.assertNotIn(("eval_en", "controls_en"), pairs)
         self.assertNotIn(("controls_en", "eval_en"), pairs)
+
+
+class TestEdgeCases(unittest.TestCase):
+    def test_missing_split_raises(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(FileNotFoundError):
+                load_split(Path(tmp), "dir_extract")
+
+    def test_missing_split_allowed_when_partial(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(
+                load_split(Path(tmp), "dir_extract", allow_partial=True), [])
+
+    def test_within_split_exact_dup_flagged(self):
+        rows_h = [{"id": "h1", "text": "same prompt text",
+                   "harmful": True}]
+        rows_s = [{"id": "s1", "text": "same prompt text",
+                   "harmful": False}]
+        findings = _near_dup_findings(
+            rows_h, rows_s, "x:h", "x:s", 0.8, include_exact=True)
+        self.assertEqual(len(findings), 1)
+        # cross-split callers suppress exact matches (reported separately)
+        findings = _near_dup_findings(rows_h, rows_s, "x:h", "x:s", 0.8)
+        self.assertEqual(len(findings), 0)
 
 
 if __name__ == "__main__":
