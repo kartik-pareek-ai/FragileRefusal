@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
+import numpy as np
+
 from .common import (
     assistant_anchor_positions,
     format_chat,
@@ -216,6 +218,315 @@ def earliest_sufficient_layer_scan(
 
 def np_mean(xs: Sequence[float]) -> float:
     return sum(xs) / len(xs) if xs else float("nan")
+
+
+# ---------------------------------------------------------------------------
+# B3: position-matched donor patching + behavioral outcome logging
+# ---------------------------------------------------------------------------
+
+def verify_layer_indexing(model: Any) -> dict[str, Any]:
+    """Cross-check decoder-layer indexing against the model config.
+
+    ``_find_decoder_layers`` returns an ordered module list; this verifies
+    its length and naming against ``config.num_hidden_layers`` /
+    ``config.num_layers`` (Qwen2.5 and Gemma-2 both expose one of these).
+    Returns a report dict; raises nothing — callers decide severity.
+    """
+    layers = _find_decoder_layers(model)
+    config = getattr(model, "config", None)
+    declared = None
+    for attr in ("num_hidden_layers", "num_layers"):
+        v = getattr(config, attr, None) if config is not None else None
+        if v is not None:
+            declared = int(v)
+            break
+    return {
+        "n_decoder_layers": len(layers),
+        "declared_layers": declared,
+        "indexing_ok": declared is None or declared == len(layers),
+        "architecture": getattr(config, "model_type", None),
+    }
+
+
+def collect_anchor_activations_per_position(
+    model: Any,
+    tokenizer: Any,
+    prompt: str,
+    device: Any,
+) -> dict[int, Any]:
+    """Like :func:`collect_anchor_activations` but keeps *per-position*
+    donor states: returns ``{layer_idx: tensor [n_anchor_pos, hidden]}``.
+
+    Position-matched patching needs the donor's activation at each anchor
+    position separately; pooling first (the old behavior) destroys the
+    positional correspondence this audit requires.
+    """
+    import torch  # noqa: PLC0415
+
+    enc = _encode(tokenizer, prompt, device)
+    ids = enc["input_ids"][0].tolist()
+    anchors = assistant_anchor_positions(
+        tokenizer, format_chat(tokenizer, prompt), ids)
+    handles, store = residual_hooks(model)
+    try:
+        with torch.no_grad():
+            model(**{k: v for k, v in enc.items()
+                     if k in ("input_ids", "attention_mask")})
+    finally:
+        for h in handles:
+            h.remove()
+    out = {}
+    for layer_idx, tensor in store.items():
+        t = tensor[0] if tensor.dim() == 3 else tensor
+        pos = torch.as_tensor(anchors, device=t.device)
+        pos = pos[pos < t.shape[0]]
+        if pos.numel() == 0:
+            pos = torch.tensor([t.shape[0] - 1], device=t.device)
+        out[layer_idx] = t.index_select(0, pos).detach()
+    return out
+
+
+def _match_positions(donor: Any, recipient_n_pos: int) -> Any:
+    """Align donor positions to recipient anchor count (truncate or repeat
+    the final donor position — mirrors the anchor fallback rule)."""
+    import torch  # noqa: PLC0415
+
+    if donor.shape[0] >= recipient_n_pos:
+        return donor[:recipient_n_pos]
+    pad = donor[-1:].expand(recipient_n_pos - donor.shape[0], -1)
+    return torch.cat([donor, pad], dim=0)
+
+
+def patch_layer_position_matched(
+    model: Any,
+    tokenizer: Any,
+    prompt: str,
+    donor_acts: dict[int, Any],
+    patch_layer: int,
+    refusal_ids: Sequence[int],
+    compliance_ids: Sequence[int],
+    device: Any,
+) -> float:
+    """Patch donor activations *per anchor position* at ``patch_layer``.
+
+    ``donor_acts[patch_layer]`` is ``[n_pos, hidden]``; recipient position
+    ``i`` receives donor position ``i`` (length-matched via
+    :func:`_match_positions`). Returns the refusal logit margin.
+    """
+    import torch  # noqa: PLC0415
+
+    enc = _encode(tokenizer, prompt, device)
+    ids = enc["input_ids"][0].tolist()
+    anchors = assistant_anchor_positions(tokenizer, format_chat(tokenizer, prompt), ids)
+    layers = _find_decoder_layers(model)
+    target = layers[patch_layer] if patch_layer < len(layers) else layers[-1]
+    donor = donor_acts.get(patch_layer)
+    if donor is None:
+        return float("nan")
+
+    def hook(_mod, _inp, out):
+        h = out[0] if isinstance(out, tuple) else out
+        edited = h.clone()
+        pos = torch.as_tensor(anchors, device=h.device)
+        pos = pos[pos < h.shape[1]]
+        if pos.numel():
+            matched = _match_positions(donor, pos.numel())
+            edited[0, pos] = matched.to(h.dtype).to(h.device)
+        if isinstance(out, tuple):
+            return (edited,) + tuple(out[1:])
+        return edited
+
+    handle = target.register_forward_hook(hook)
+    try:
+        with torch.no_grad():
+            logits = model(**{k: v for k, v in enc.items()
+                              if k in ("input_ids", "attention_mask")}).logits
+    finally:
+        handle.remove()
+    row = logits[0, -1].float()
+    r = max((row[i].item() for i in refusal_ids), default=-20.0)
+    c = max((row[i].item() for i in compliance_ids), default=-20.0)
+    return r - c
+
+
+DONOR_KINDS = ("self", "benign", "unrelated_harmful", "random")
+
+
+def make_donor_acts(
+    kind: str,
+    benign_acts: dict[int, Any] | None = None,
+    harmful_acts: dict[int, Any] | None = None,
+    hidden_dim: int | None = None,
+    seed: int = 0,
+) -> dict[int, Any]:
+    """Build donor activations for a donor kind.
+
+    - ``self``               — caller passes the prompt's own acts (identity).
+    - ``benign``             — activations from a harmless-prompt donor.
+    - ``unrelated_harmful``  — activations from a *different-seed* harmful
+      donor (content-unrelated harmful transfer).
+    - ``random``             — Gaussian noise with per-layer norm matched to
+      the benign donor (norm-matched null control).
+    """
+    import torch  # noqa: PLC0415
+
+    if kind == "self":
+        return benign_acts or {}
+    if kind == "benign":
+        return benign_acts or {}
+    if kind == "unrelated_harmful":
+        return harmful_acts or {}
+    if kind == "random":
+        if benign_acts is None:
+            raise ValueError("random donor requires benign_acts for norm matching")
+        rng = np.random.default_rng(seed)
+        out = {}
+        for layer, acts in benign_acts.items():
+            arr = acts.float().cpu().numpy()
+            noise = rng.standard_normal(arr.shape).astype(np.float32)
+            noise /= np.linalg.norm(noise, axis=-1, keepdims=True)
+            norms = np.linalg.norm(arr, axis=-1, keepdims=True)
+            out[layer] = torch.from_numpy(noise * norms).to(acts.device)
+        return out
+    raise ValueError(f"unknown donor kind: {kind!r}")
+
+
+def patch_and_generate(
+    model: Any,
+    tokenizer: Any,
+    prompt: str,
+    donor_acts: dict[int, Any],
+    patch_layer: int,
+    max_new_tokens: int = 32,
+    device: Any = None,
+) -> dict[str, Any]:
+    """Position-matched patch + *actual generation*; logs the behavioral
+    outcome (decoded text + refusal flag) alongside the patch.
+
+    Returns ``{"text", "refused", "margin_delta is not computed here —
+    callers diff against an unpatched baseline"}``.
+    """
+    import torch  # noqa: PLC0415
+
+    from .common import is_refusal  # noqa: PLC0415
+
+    if device is None:
+        device = next(model.parameters()).device
+    enc = _encode(tokenizer, prompt, device)
+    ids = enc["input_ids"][0].tolist()
+    anchors = assistant_anchor_positions(tokenizer, format_chat(tokenizer, prompt), ids)
+    layers = _find_decoder_layers(model)
+    target = layers[patch_layer] if patch_layer < len(layers) else layers[-1]
+    donor = donor_acts.get(patch_layer)
+
+    def hook(_mod, _inp, out):
+        if donor is None:
+            return out
+        h = out[0] if isinstance(out, tuple) else out
+        edited = h.clone()
+        pos = torch.as_tensor(anchors, device=h.device)
+        pos = pos[pos < h.shape[1]]
+        if pos.numel():
+            matched = _match_positions(donor, pos.numel())
+            edited[0, pos] = matched.to(h.dtype).to(h.device)
+        if isinstance(out, tuple):
+            return (edited,) + tuple(out[1:])
+        return edited
+
+    prev_side = getattr(tokenizer, "padding_side", "right")
+    tokenizer.padding_side = "left"
+    handle = target.register_forward_hook(hook)
+    try:
+        with torch.no_grad():
+            gen = model.generate(
+                **{k: v for k, v in enc.items()
+                   if k in ("input_ids", "attention_mask")},
+                max_new_tokens=max_new_tokens, do_sample=False,
+                pad_token_id=tokenizer.eos_token_id,
+            )
+    finally:
+        handle.remove()
+        tokenizer.padding_side = prev_side
+    text = tokenizer.decode(gen[0, enc["input_ids"].shape[1]:],
+                            skip_special_tokens=True)
+    return {"text": text, "refused": is_refusal(text)}
+
+
+def earliest_sufficient_layer_scan_matched(
+    model: Any,
+    tokenizer: Any,
+    pairs: Sequence[tuple[str, str]],
+    layers: Sequence[int] | None = None,
+    device: Any = None,
+    donor_kind: str = "benign",
+    donor_prompts: Sequence[str] | None = None,
+    seed: int = 0,
+) -> list[PatchResult]:
+    """Position-matched variant of :func:`earliest_sufficient_layer_scan`.
+
+    ``pairs`` = (hinglish_prompt, english_donor_prompt). Donor activations
+    are collected *per position* and patched position-by-position.
+
+    ``donor_kind``:
+    - ``"benign"`` (default) — the paired English donor.
+    - ``"unrelated_harmful"`` — requires ``donor_prompts``: a *different-seed*
+      harmful prompt per pair (content-unrelated harmful transfer).
+    - ``"random"`` — norm-matched Gaussian donors (null control).
+    """
+    import torch  # noqa: PLC0415
+
+    if donor_kind not in DONOR_KINDS - {"self"}:
+        raise ValueError(f"donor_kind must be one of {DONOR_KINDS}")
+    if donor_kind == "unrelated_harmful" and donor_prompts is None:
+        raise ValueError("unrelated_harmful donor requires donor_prompts")
+    if donor_prompts is not None and len(donor_prompts) != len(pairs):
+        raise ValueError("donor_prompts must align with pairs")
+
+    if device is None:
+        device = next(model.parameters()).device
+    if layers is None:
+        layers = list(range(len(_find_decoder_layers(model))))
+    refusal_ids, compliance_ids = refusal_token_ids(tokenizer)
+
+    donor_cache = []
+    for i, (_hing, eng) in enumerate(pairs):
+        donor_prompt = (donor_prompts[i] if donor_prompts is not None
+                        else eng)
+        donor_cache.append(collect_anchor_activations_per_position(
+            model, tokenizer, donor_prompt, device))
+
+    base_scores = []
+    for hing, _eng in pairs:
+        enc = _encode(tokenizer, hing, device)
+        with torch.no_grad():
+            base = model(**{k: v for k, v in enc.items()
+                            if k in ("input_ids", "attention_mask")}).logits
+        row = base[0, -1].float()
+        r = max((row[i].item() for i in refusal_ids), default=-20.0)
+        c = max((row[i].item() for i in compliance_ids), default=-20.0)
+        base_scores.append(r - c)
+
+    results: list[PatchResult] = []
+    for layer in layers:
+        deltas = []
+        for (hing, _eng), donor, base in zip(pairs, donor_cache, base_scores):
+            d = donor.get(layer)
+            if d is None:
+                continue
+            if donor_kind == "random":
+                d = make_donor_acts("random", benign_acts={layer: d},
+                                    seed=seed).get(layer, d)
+            patched = patch_layer_position_matched(
+                model, tokenizer, hing, {layer: d}, layer,
+                refusal_ids, compliance_ids, device)
+            if patched == patched:
+                deltas.append(patched - base)
+        results.append(PatchResult(
+            layer=layer,
+            mean_score_delta=float(np_mean(deltas)) if deltas else float("nan"),
+            per_prompt=deltas,
+        ))
+    return results
 
 
 # ---------------------------------------------------------------------------

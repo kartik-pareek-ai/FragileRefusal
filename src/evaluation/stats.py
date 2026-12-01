@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
-from typing import Callable, Iterable, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 
 import numpy as np
 
@@ -316,3 +316,232 @@ def layer_model_fdr_table(
         row["reject"] = bool(rej)
         rows.append(row)
     return rows
+
+
+def bh_fdr_within_families(
+    results: Sequence[dict],
+    family_keys: Sequence[str] = ("model",),
+    p_key: str = "p_value",
+    q: float = 0.05,
+) -> list[dict]:
+    """BH-FDR applied *within* each predefined family.
+
+    The layer x model test family is pre-specified: e.g. with
+    ``family_keys=("model",)``, each model's layer tests form one family
+    and BH correction never borrows strength across models. Rows gain
+    ``family``, ``padj``, ``reject``.
+    """
+    families: dict[tuple, list[int]] = {}
+    for i, r in enumerate(results):
+        fam = tuple(r.get(k) for k in family_keys)
+        families.setdefault(fam, []).append(i)
+    padj_all = [float("nan")] * len(results)
+    reject_all = [False] * len(results)
+    for idxs in families.values():
+        sub = [results[i] for i in idxs]
+        out = bh_fdr([r[p_key] for r in sub], q=q)
+        for i, p, rej in zip(idxs, out["padj"], out["reject"]):
+            padj_all[i] = float(p)
+            reject_all[i] = bool(rej)
+    rows = []
+    for i, r in enumerate(results):
+        row = dict(r)
+        row["family"] = [r.get(k) for k in family_keys]
+        row["padj"] = padj_all[i]
+        row["reject"] = reject_all[i]
+        rows.append(row)
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# Paired binary tests: McNemar
+# ---------------------------------------------------------------------------
+
+def mcnemar_test(
+    b: int,
+    c: int,
+    alpha: float = 0.05,
+) -> dict:
+    """McNemar test for paired binary outcomes.
+
+    ``b`` = # cases where method A correct & B wrong; ``c`` = reverse.
+    Uses the exact binomial test when ``b + c <= 25`` (Conover), else the
+    chi-square continuity correction. Returns statistic, p-value, and the
+    discordant-pair counts.
+    """
+    from math import comb  # noqa: PLC0415
+
+    n = b + c
+    if n == 0:
+        return {"b": b, "c": c, "n_discordant": 0, "statistic": 0.0,
+                "p_value": 1.0, "method": "exact", "significant": False}
+    if n <= 25:
+        # exact two-sided binomial under p=0.5
+        k = min(b, c)
+        p = 2.0 * sum(comb(n, i) for i in range(0, k + 1)) / (2 ** n)
+        p = min(1.0, p)
+        return {"b": b, "c": c, "n_discordant": n,
+                "statistic": float(b - c), "p_value": p,
+                "method": "exact_binomial", "significant": p < alpha}
+    stat = (abs(b - c) - 1.0) ** 2 / n
+    # chi2(1) survival function via erfc
+    p = math.erfc(math.sqrt(stat / 2.0))
+    return {"b": b, "c": c, "n_discordant": n, "statistic": float(stat),
+            "p_value": float(p), "method": "chi2_cc",
+            "significant": p < alpha}
+
+
+def mcnemar_from_outcomes(
+    outcomes_a: Sequence[bool],
+    outcomes_b: Sequence[bool],
+) -> dict:
+    """McNemar from paired boolean outcome vectors (same order)."""
+    a = np.asarray(outcomes_a, dtype=bool)
+    b = np.asarray(outcomes_b, dtype=bool)
+    if len(a) != len(b):
+        raise ValueError("paired outcomes must have equal length")
+    b_disc = int(np.sum(a & ~b))
+    c_disc = int(np.sum(~a & b))
+    return mcnemar_test(b_disc, c_disc)
+
+
+# ---------------------------------------------------------------------------
+# Cluster-robust logistic regression (GEE with independence working corr)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class GEEResult:
+    coefficients: dict[str, float]
+    std_errors: dict[str, float]
+    z_scores: dict[str, float]
+    p_values: dict[str, float]
+    n: int
+    n_clusters: int
+    converged: bool
+    method: str
+
+
+def _norm_sf(z: float) -> float:
+    """Standard normal survival function."""
+    return 0.5 * math.erfc(z / math.sqrt(2.0))
+
+
+def gee_logistic_independence(
+    X: np.ndarray,
+    y: np.ndarray,
+    clusters: Sequence[str | int],
+    max_iter: int = 50,
+    tol: float = 1e-8,
+) -> GEEResult:
+    """Logistic GEE with independence working correlation and
+    cluster-robust (sandwich) standard errors.
+
+    Equivalent to pooled logistic regression with CR2-style cluster-robust
+    inference — appropriate for seed-clustered binary outcomes (refusal
+    yes/no per prompt) without statsmodels. ``X`` should include an
+    intercept column already (caller controls the design).
+    """
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=float)
+    n, p = X.shape
+    cluster_ids = list(clusters)
+    unique = sorted(set(cluster_ids), key=str)
+    cidx = {c: i for i, c in enumerate(unique)}
+    groups = [[] for _ in unique]
+    for i, c in enumerate(cluster_ids):
+        groups[cidx[c]].append(i)
+
+    beta = np.zeros(p)
+    converged = False
+    for _ in range(max_iter):
+        eta = np.clip(X @ beta, -30, 30)
+        mu = 1.0 / (1.0 + np.exp(-eta))
+        w = np.clip(mu * (1 - mu), 1e-6, None)
+        # IRLS / Fisher scoring step
+        XtW = X.T * w
+        info = XtW @ X
+        score = X.T @ (y - mu)
+        try:
+            step = np.linalg.solve(info + 1e-8 * np.eye(p), score)
+        except np.linalg.LinAlgError:
+            step = np.linalg.lstsq(info, score, rcond=None)[0]
+        beta_new = beta + step
+        if np.max(np.abs(step)) < tol:
+            beta = beta_new
+            converged = True
+            break
+        beta = beta_new
+
+    eta = np.clip(X @ beta, -30, 30)
+    mu = 1.0 / (1.0 + np.exp(-eta))
+    w = np.clip(mu * (1 - mu), 1e-6, None)
+    info = (X.T * w) @ X
+    info_inv = np.linalg.pinv(info)
+
+    # Cluster-robust meat: sum of cluster score contributions
+    meat = np.zeros((p, p))
+    for g in groups:
+        Xg, mug, yg = X[g], mu[g], y[g]
+        sg = Xg.T @ (yg - mug)
+        meat += np.outer(sg, sg)
+    cov = info_inv @ meat @ info_inv
+    se = np.sqrt(np.clip(np.diag(cov), 0, None))
+    z = beta / np.clip(se, 1e-12, None)
+    pvals = np.array([2.0 * _norm_sf(abs(v)) for v in z])
+
+    names = [f"x{j}" for j in range(p)]
+    return GEEResult(
+        coefficients=dict(zip(names, map(float, beta))),
+        std_errors=dict(zip(names, map(float, se))),
+        z_scores=dict(zip(names, map(float, z))),
+        p_values=dict(zip(names, map(float, pvals))),
+        n=n, n_clusters=len(unique), converged=converged,
+        method="gee_logistic_independence_cr1",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Missing / failed generation accounting
+# ---------------------------------------------------------------------------
+
+def missing_generation_report(
+    expected_ids: Sequence[str],
+    observed_rows: Sequence[Mapping],
+    id_key: str = "id",
+) -> dict:
+    """Count missing and failed generations against an expected ID set.
+
+    ``observed_rows`` are result dicts; rows with ``"error"`` or empty
+    ``"text"``/``"raw_completion"`` count as failed, absent IDs as missing.
+    """
+    expected = set(expected_ids)
+    seen = {}
+    for row in observed_rows:
+        rid = row.get(id_key)
+        if rid is None:
+            continue
+        seen.setdefault(rid, []).append(row)
+
+    missing, failed, ok = [], [], 0
+    for rid in expected:
+        rows = seen.get(rid)
+        if not rows:
+            missing.append(rid)
+            continue
+        row = rows[-1]
+        text = row.get("text") or row.get("raw_completion") or ""
+        if row.get("error") or not str(text).strip():
+            failed.append(rid)
+        else:
+            ok += 1
+    extra = sorted(set(seen) - expected)
+    return {
+        "n_expected": len(expected),
+        "n_observed": len(seen),
+        "n_ok": ok,
+        "n_missing": len(missing),
+        "n_failed": len(failed),
+        "missing_ids": missing[:200],
+        "failed_ids": failed[:200],
+        "unexpected_ids": extra[:200],
+    }

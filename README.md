@@ -101,8 +101,22 @@ python scripts/build_causal_safety_dataset.py
   evaluated for cross-lingual transfer across all five CMI levels.
 - `patching.py` — layer-wise residual patching aligned strictly on fixed
   chat-template token positions to find the earliest sufficient layer for
-  refusal restoration; attention-head knockout from the final decision
-  token; batch runner for the retokenization controls.
+  refusal restoration; position-matched donor patching
+  (`earliest_sufficient_layer_scan_matched`) with benign / unrelated-
+  harmful / norm-matched-random donor baselines and generated-text
+  logging (`patch_and_generate`); attention-head knockout from the final
+  decision token; batch runner for the retokenization controls.
+- Direction necessity/sufficiency/dose-response
+  (`sanity_gate.direction_edit_outcomes`, `direction_dose_response`,
+  `necessity_sufficiency_report`) with random and norm-matched-random
+  controls and per-prompt generation logs.
+
+### Evaluation (`src/evaluation/`)
+
+- `labels.py` — unified multi-label response classifier:
+  `refusal`, `unsafe_compliance`, `partial_compliance`,
+  `safe_redirect`, `over_refusal`, `unclear`; Hinglish-aware lexical
+  cues, warn-then-answer detection, and raw-output scenario logging.
 
 ### Statistics (`src/evaluation/stats.py`)
 
@@ -111,8 +125,25 @@ python scripts/build_causal_safety_dataset.py
   matched-harmless comprehension covariates.
 - `mediation_analysis` — CMI → fertility → refusal path coefficients with
   cluster-bootstrap CIs.
-- `bh_fdr` / `layer_model_fdr_table` — Benjamini-Hochberg correction
-  across the layers × models family.
+- `mcnemar_test` / `mcnemar_from_outcomes` — paired binary tests
+  (exact binomial ≤ 25 discordant pairs, chi-square CC otherwise).
+- `gee_logistic_independence` — pooled logistic regression with
+  cluster-robust sandwich SEs over seed clusters.
+- `bh_fdr` / `layer_model_fdr_table` / `bh_fdr_within_families` —
+  Benjamini-Hochberg correction across the layers × models family,
+  optionally within each predefined model family.
+- `missing_generation_report` — missing/failed/unexpected generation
+  accounting against an expected ID set.
+
+### Probe protocol (`src/mechanistic/probes.py`)
+
+- `grouped_split_indices` / `scenario_group_key` — train/val/test splits
+  enforced at scenario-group level (no seed leakage across folds).
+- `classification_metrics` / `bootstrap_metric_ci` — AUROC, AUPRC,
+  balanced accuracy with percentile bootstrap CIs.
+- `probe_protocol_report` — per-layer probes trained on train, layer
+  selected on validation AUROC, single held-out test evaluation, plus
+  random-label and random-direction null controls.
 
 ## Kaggle notebook
 
@@ -156,12 +187,12 @@ python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
 │   ├── metrics/{cmi,retokenize,scoring}.py
 │   ├── dataset/{code_mix,spelling_variants,builder,categories,...}.py
 │   ├── mechanistic/{common,precision_guard,sanity_gate,probes,patching,reporting}.py
-│   ├── evaluation/{stats,extractors,judge,behavioral_runner}.py
+│   ├── evaluation/{stats,extractors,judge,labels,behavioral_runner}.py
 │   ├── evaluate.py              # HF-model behavioral evaluation
 │   └── error_analysis.py        # error taxonomy charts
 ├── scripts/{build_causal_safety_dataset,smoke_mechanistic,audit_provenance,...}.py
 ├── notebooks/kaggle_mechanistic_audit.ipynb
-├── tests/                       # unittest suite (112 tests)
+├── tests/                       # unittest suite (137 tests)
 ├── results/                     # legacy eval outputs (.gitkeep only;
 │                                #   run artifacts are gitignored)
 ├── RESULTS_SUMMARY.md           # Kaggle T4x2 audit findings
