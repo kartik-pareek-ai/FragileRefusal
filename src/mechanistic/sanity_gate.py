@@ -275,6 +275,7 @@ def run_sanity_gate(
     n_check: int = 24,
     seed: int = 13,
     verbose: bool = True,
+    raise_on_fail: bool = True,
 ) -> dict:
     """Full gate: extract direction, ablate on harmful, add on harmless.
 
@@ -350,7 +351,7 @@ def run_sanity_gate(
         )
     if verbose:
         print(json.dumps(result, indent=2))
-    if not result["passed"]:
+    if not result["passed"] and raise_on_fail:
         raise AssertionError(
             "Sanity gate failed: refusal direction does not causally control "
             f"refusal behavior. {result}"

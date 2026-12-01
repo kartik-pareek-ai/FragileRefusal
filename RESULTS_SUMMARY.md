@@ -31,7 +31,13 @@
   (`0.292 → 0.042`). Treat sufficiency claims accordingly.
 - **Gemma-2-9B produced no usable results.** It OOM'd (`14.51 / 14.56 GiB`)
   during activation extraction; only the bf16 precision-parity leg
-  completed. All reported Gemma numbers are from `Gemma-2-2B`.
+  completed. All reported Gemma numbers are from `Gemma-2-2B`. The
+  boundary is codified in `src/repro/rq_runner.py::GEMMA_2_9B_BOUNDARY`
+  and the model is excluded from the matched RQ audit by policy.
+- **Matched RQ runs.** `notebooks/kaggle_rq_matched_audit.ipynb` (or
+  `scripts/run_rq_matched.py`) re-runs RQ1–RQ3 under one protocol on
+  Qwen2.5-3B + Gemma-2-2B with full artifact provenance; Qwen2.5-7B is
+  confirm-only in 4-bit. Results land in `results_rq/<model_key>/`.
 - **Artifact integrity.** `data/checksums.sha256` pins SHA-256 digests for
   every dataset file; verify with
   `python scripts/dataset_checksums.py verify`. Per-run manifests

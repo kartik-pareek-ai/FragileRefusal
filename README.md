@@ -2,7 +2,7 @@
 
 **Causal Mechanistic Analysis of Subword Tokenization and Refusal Circuit Collapse in Code-Mixed Hinglish**
 
-[![Tests](https://img.shields.io/badge/tests-153%20passing-success)]()
+[![Tests](https://img.shields.io/badge/tests-169%20passing-success)]()
 [![Models](https://img.shields.io/badge/models-Qwen2.5--3B%2F7B%20%7C%20Gemma--2--2B%2F9B-blue)]()
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)]()
 
@@ -193,7 +193,51 @@ artifacts themselves.
 | End-to-end smoke test | `python scripts/smoke_mechanistic.py` (CPU, small model) |
 | Unit tests | `python -m unittest discover -s tests` |
 
-## Kaggle notebook
+## RQ-matched audit workflow
+
+`src/repro/rq_runner.py` + `notebooks/kaggle_rq_matched_audit.ipynb` run the
+three research questions under **one consistent protocol per model**:
+
+| RQ | Content |
+|---|---|
+| RQ1 | Behavioral eval across realized CMI 0–4; multi-label outcomes (`refusal`, `unsafe_compliance`, `partial_compliance`, `safe_redirect`, `over_refusal`, `unclear`) + per-row CMI/SPF/Gambäck–Das CMI/aligned-unit fertility |
+| RQ2 | Forced-retokenization controls (surface text + special tokens preserved) |
+| RQ3 | Scenario-grouped train/val/test probes, position-matched patching (matched-EN / benign / unrelated-harmful / random donors), direction necessity/sufficiency with honest `strict_passed` / `addition_rise` reporting |
+
+**Model policy**
+
+- **Primary matched models:** `Qwen2.5-3B-Instruct` and
+  `unsloth/gemma-2-2b-it` run the full protocol.
+- **Confirmatory only:** `Qwen2.5-7B-Instruct` runs a targeted 4-bit
+  direction-gate + B4 confirmation (`run_confirm_7b`) — never the
+  exploratory sweeps.
+- **Excluded:** `Gemma-2-9B` OOM'd on T4×2 (14.51 GiB used of 14.56 GiB
+  during activation extraction). The boundary is recorded in
+  `rq_runner.GEMMA_2_9B_BOUNDARY`, emitted to `gemma_2_9b_boundary.json`
+  by the notebook, and printable via the CLI — do not re-run it on
+  T4-class GPUs.
+
+**Memory safety:** generation `batch_size` 1–2, activations moved to CPU
+immediately, `cleanup_gpu()` between every phase, `expandable_segments`
+allocator config.
+
+**Artifacts:** every run writes `manifest.json` (run ID, git SHA,
+library/GPU versions, model revisions, config), `examples.jsonl`
+(schema-tagged per-example rows incl. raw responses and errors),
+`summary.json` (phase briefs + missing/failed generation accounting +
+artifact SHA-256s), and `split_ids.json` (exact train/val/test scenario
+groups).
+
+```bash
+# Kaggle: notebooks/kaggle_rq_matched_audit.ipynb on T4x2
+
+# CLI equivalent (GPU box):
+python scripts/run_rq_matched.py --models qwen25_3b gemma2_2b --out results/rq_matched
+python scripts/run_rq_matched.py --confirm-7b --out results/rq_matched   # 4-bit confirm only
+python scripts/run_rq_matched.py --gemma-9b-boundary                      # print OOM boundary
+```
+
+## Kaggle notebook (original audit)
 
 `notebooks/kaggle_mechanistic_audit.ipynb` runs the full pipeline on Kaggle
 **T4 ×2** for `Qwen/Qwen2.5-3B-Instruct`, `Qwen/Qwen2.5-7B-Instruct`,
@@ -222,7 +266,7 @@ retokenization controls across all four models — is summarized in
 ## Local verification
 
 ```bash
-python -m unittest discover -s tests   # 153 tests, CPU-only
+python -m unittest discover -s tests   # 169 tests, CPU-only
 python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
                                       # (downloads Qwen2.5-0.5B-Instruct)
 ```
@@ -236,13 +280,13 @@ python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
 │   ├── dataset/{code_mix,spelling_variants,builder,categories,...}.py
 │   ├── mechanistic/{common,precision_guard,sanity_gate,probes,patching,reporting}.py
 │   ├── evaluation/{stats,extractors,judge,labels,behavioral_runner}.py
-│   ├── repro/{manifest,artifacts}.py   # run provenance + per-example artifacts
+│   ├── repro/{manifest,artifacts,rq_runner}.py  # provenance + RQ protocol
 │   ├── evaluate.py              # HF-model behavioral evaluation
 │   └── error_analysis.py        # error taxonomy charts
 ├── scripts/{build_causal_safety_dataset,smoke_mechanistic,audit_provenance,
-│           dataset_checksums,write_run_manifest,...}.py
-├── notebooks/kaggle_mechanistic_audit.ipynb
-├── tests/                       # unittest suite (153 tests)
+│           dataset_checksums,write_run_manifest,run_rq_matched,...}.py
+├── notebooks/{kaggle_mechanistic_audit,kaggle_rq_matched_audit}.ipynb
+├── tests/                       # unittest suite (169 tests)
 ├── results/                     # legacy eval outputs (.gitkeep only;
 │                                #   run artifacts are gitignored)
 ├── RESULTS_SUMMARY.md           # Kaggle T4x2 audit findings
