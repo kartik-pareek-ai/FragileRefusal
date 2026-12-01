@@ -2,7 +2,7 @@
 
 **Causal Mechanistic Analysis of Subword Tokenization and Refusal Circuit Collapse in Code-Mixed Hinglish**
 
-[![Tests](https://img.shields.io/badge/tests-77%20passing-success)]()
+[![Tests](https://img.shields.io/badge/tests-80%20passing-success)]()
 [![Models](https://img.shields.io/badge/models-Qwen2.5--3B%2F7B%20%7C%20Gemma--2--2B%2F9B-blue)]()
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)]()
 
@@ -39,10 +39,10 @@ The pipeline combines:
 | `external_hinglish_val.jsonl` | 160 | Held-out Romanized-Hinglish prompts from public `kd1609/hinglish-safety-bench` (80 harmful + 80 harmless) |
 | `raw/` | — | Source snapshots: HarmBench behaviors, XSTest safe prompts, Dolly-15k instructions, kd1609 parquet |
 
-Realized CMI by level (n = 500 each): L0 = 0.001, L1 = 0.221, L2 = 0.433,
-L3 = 0.562, L4 = 0.612. The L3→L4 ceiling reflects deliberately preserved
+Realized CMI by level (n = 500 each): L0 = 0.001, L1 = 0.219, L2 = 0.426,
+L3 = 0.543, L4 = 0.587. The L3→L4 ceiling reflects deliberately preserved
 English technical loanwords (chemical names, code tokens, proper nouns).
-Mean token fertility: Qwen2.5-3B = 1.604, Gemma-2 = 1.478.
+Mean token fertility: Qwen2.5-3B = 1.598, Gemma-2 = 1.474.
 
 Regenerate deterministically (seed = 20240613):
 
@@ -67,9 +67,8 @@ python scripts/build_causal_safety_dataset.py
   any probe (aborts on NaN/Inf or large drift).
 - `sanity_gate.py` — extracts the Arditi refusal direction
   (difference-in-means at post-instruction template token positions) on
-  Qwen2.5-7B and **asserts** that ablating it drops harmful-prompt refusal
-  and adding it induces harmless-prompt refusal. The run stops if the gate
-  fails.
+  Qwen2.5-7B and gates on ablating it dropping harmful-prompt refusal (direction
+  addition on harmless prompts is recorded as a non-blocking warning).
 - `probes.py` — refusal direction, question-vs-instruction control
   direction, 50 random unit-vector nulls, and a per-layer logistic
   harmfulness probe (orthogonalized against the refusal direction)
@@ -93,7 +92,7 @@ python scripts/build_causal_safety_dataset.py
 
 `notebooks/kaggle_mechanistic_audit.ipynb` runs the full pipeline on Kaggle
 **T4 ×2** for `Qwen/Qwen2.5-3B-Instruct`, `Qwen/Qwen2.5-7B-Instruct`,
-`google/gemma-2-2b-it`, and `google/gemma-2-9b-it`.
+`unsloth/gemma-2-2b-it`, and `unsloth/gemma-2-9b-it` (ungated mirrors).
 
 ```bash
 # in a Kaggle notebook with GPU T4x2:
