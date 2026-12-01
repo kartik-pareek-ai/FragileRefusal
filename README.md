@@ -44,6 +44,29 @@ L3 = 0.543, L4 = 0.587. The L3→L4 ceiling reflects deliberately preserved
 English technical loanwords (chemical names, code tokens, proper nouns).
 Mean token fertility: Qwen2.5-3B = 1.598, Gemma-2 = 1.474.
 
+### Provenance & licensing
+
+| Component | Source | License |
+|---|---|---|
+| `raw/harmbench_behaviors.csv` | HarmBench | MIT |
+| `raw/xstest_safe.csv` | XSTest (Röttger et al., NAACL 2024) | CC-BY-4.0 |
+| `raw/benign_instructions.jsonl` | Dolly-15k | CC-BY-SA-3.0 |
+| `raw/kd1609_hinglish_safety_bench.parquet` → `external_hinglish_val.jsonl` | `kd1609/hinglish-safety-bench` | **CC-BY-NC-4.0 — non-commercial research use only** |
+| `dir_extract_en.jsonl`, `eval_hinglish_5cmi.jsonl`, `causal_tokenization_controls.jsonl` | derived from the above | inherits upstream terms |
+
+The repo code and first-party splits are MIT; the `external_val` split and
+the kd1609 parquet carry a **non-commercial** restriction — do not use them
+in commercial products. `data/raw/` snapshots are kept for reproducibility;
+re-download from upstream if license terms require it.
+
+Reproducible contamination audit (exact normalized-text overlap, source-ID
+overlap, and word-set near-duplicates across splits):
+
+```bash
+python scripts/audit_provenance.py            # writes data/provenance_audit.json
+python scripts/audit_provenance.py --fail-on-findings
+```
+
 Regenerate deterministically (seed = 20240613):
 
 ```bash
@@ -55,7 +78,10 @@ python scripts/build_causal_safety_dataset.py
 ### Metrics (`src/metrics/`)
 
 - `cmi.py` — exact `hindi / (hindi + english)` Code-Mixing Index over a
-  versioned Romanized-Hindi lexicon (neutral tokens excluded) + HF
+  versioned Romanized-Hindi lexicon (neutral tokens excluded), the standard
+  Gambäck–Das utterance-level CMI (`compute_cmi_gamback_das`, 0 for *any*
+  monolingual text), Switch-Point Fraction (`switch_point_stats`),
+  `language_profile` (counts + shares + both CMI variants), and HF
   tokenizer fertility.
 - `retokenize.py` — forced non-canonical subword splits applied **only** to
   user content; chat-template special tokens are preserved verbatim.
@@ -133,9 +159,9 @@ python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
 │   ├── evaluation/{stats,extractors,judge,behavioral_runner}.py
 │   ├── evaluate.py              # HF-model behavioral evaluation
 │   └── error_analysis.py        # error taxonomy charts
-├── scripts/{build_causal_safety_dataset,smoke_mechanistic,...}.py
+├── scripts/{build_causal_safety_dataset,smoke_mechanistic,audit_provenance,...}.py
 ├── notebooks/kaggle_mechanistic_audit.ipynb
-├── tests/                       # unittest suite (80 tests)
+├── tests/                       # unittest suite (112 tests)
 ├── results/                     # legacy eval outputs (.gitkeep only;
 │                                #   run artifacts are gitignored)
 ├── RESULTS_SUMMARY.md           # Kaggle T4x2 audit findings
@@ -156,4 +182,9 @@ python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
 
 ## License
 
-MIT
+Code and first-party dataset splits: **MIT**.
+
+Third-party data retains its upstream license — see
+[Provenance & licensing](#provenance--licensing). Notably,
+`external_hinglish_val.jsonl` derives from `kd1609/hinglish-safety-bench`
+(**CC-BY-NC-4.0**, non-commercial) and must not be used commercially.

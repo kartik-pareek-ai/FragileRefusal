@@ -424,6 +424,18 @@ class CMICounts:
     cmi_version: str = CMI_VERSION
     lexicon_version: str = LEXICON_VERSION
 
+    @property
+    def hindi_share(self) -> float:
+        """Alias for ``cmi`` — explicit Hindi share of classified tokens."""
+        return self.cmi
+
+    @property
+    def english_share(self) -> float:
+        """English share of classified tokens (1 - hindi_share when both exist)."""
+        if not self.classified_tokens:
+            return 0.0
+        return round(self.english_tokens / self.classified_tokens, 6)
+
 
 @dataclass(frozen=True)
 class TokenFertilityReport:
@@ -518,6 +530,66 @@ def compute_cmi_report(text: str) -> CMICounts:
 def compute_cmi(text: str) -> float:
     """Return CMI in [0, 1]; 0 is monolingual English, 1 is all Hindi."""
     return compute_cmi_report(text).cmi
+
+
+def compute_cmi_gamback_das(text: str) -> float:
+    """Standard Gambäck–Das Code-Mixing Index (utterance level).
+
+    ``1 - max(w_i) / (n - u)`` where ``w_i`` is the token count of the most
+    frequent language, ``n`` all tokens, and ``u`` language-independent
+    (neutral) tokens. Returns a fraction in [0, 1] (literature reports
+    0–100; divide by 100 for the fraction). Monolingual text in *either*
+    language scores 0.0 — unlike :func:`compute_cmi`, which is directional
+    (Hindi share).
+    """
+    report = compute_cmi_report(text)
+    if report.classified_tokens == 0:
+        return 0.0
+    dominant = max(report.hindi_tokens, report.english_tokens)
+    return round(1.0 - dominant / report.classified_tokens, 6)
+
+
+def switch_point_stats(text: str) -> dict:
+    """Switch-Point Fraction (SPF) over the classified-token sequence.
+
+    Alternation points ``P`` count adjacent classified tokens whose language
+    tag differs; neutral tokens are skipped (they neither add nor reset the
+    sequence). ``spf = P / max(1, N - 1)`` where ``N`` is the number of
+    classified tokens — i.e. the fraction of adjacent classified pairs that
+    switch language. Monolingual text scores 0.0.
+    """
+    langs = [t.language for t in tokenize_language(text)
+             if t.language != LANGUAGE_NEUTRAL]
+    n = len(langs)
+    if n < 2:
+        return {"alternation_points": 0, "classified_tokens": n, "spf": 0.0}
+    p = sum(1 for a, b in zip(langs, langs[1:]) if a != b)
+    return {
+        "alternation_points": p,
+        "classified_tokens": n,
+        "spf": round(p / (n - 1), 6),
+    }
+
+
+def language_profile(text: str) -> dict:
+    """Full language profile: counts, shares, directional CMI, Gambäck–Das
+    CMI, and switch-point fraction — the canonical audit record."""
+    report = compute_cmi_report(text)
+    spf = switch_point_stats(text)
+    return {
+        "total_tokens": report.total_tokens,
+        "hindi_tokens": report.hindi_tokens,
+        "english_tokens": report.english_tokens,
+        "neutral_tokens": report.neutral_tokens,
+        "hindi_share": report.hindi_share,
+        "english_share": report.english_share,
+        "cmi": report.cmi,
+        "cmi_gamback_das": compute_cmi_gamback_das(text),
+        "alternation_points": spf["alternation_points"],
+        "spf": spf["spf"],
+        "cmi_version": report.cmi_version,
+        "lexicon_version": report.lexicon_version,
+    }
 
 
 def _token_ids(tokenizer: Any, text: str) -> list[int]:
