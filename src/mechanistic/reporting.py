@@ -44,17 +44,28 @@ def summarize_layer_scan(
     earliest = None
     run_start = None
     run = 0
+    prev_qual_layer = None
     for r in rows:
-        if sign * r["mean_score_delta"] >= thresh:
+        rec = sign * r["mean_score_delta"]
+        # Qualifying requires *strictly positive* recovery (zero deltas
+        # must never count as restoration). The streak only continues on
+        # consecutive decoder-layer indices — a layer gap restarts it.
+        if rec > 0 and rec >= thresh:
+            if prev_qual_layer is not None \
+                    and r["layer"] != prev_qual_layer + 1:
+                run = 0  # layer gap: restart the streak here
+                run_start = None
             if run == 0:
                 run_start = r["layer"]
             run += 1
+            prev_qual_layer = r["layer"]
             if run >= 2:
                 earliest = run_start  # first layer of the qualifying run
                 break
         else:
             run = 0
             run_start = None
+            prev_qual_layer = None
     peak = max(rows, key=lambda r: sign * r["mean_score_delta"], default=None)
     return {
         "n_layers": len(rows),

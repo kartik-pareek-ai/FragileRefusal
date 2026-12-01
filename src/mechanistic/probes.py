@@ -175,6 +175,7 @@ def evaluate_transfer(
     cmi_levels: Sequence[int] = (0, 1, 2, 3, 4),
     layer: int | None = None,
     max_per_level: int = 200,
+    batch_size: int = 8,
 ) -> dict[str, Any]:
     """Cross-lingual transfer accuracy of probes across CMI levels.
 
@@ -200,7 +201,8 @@ def evaluate_transfer(
             continue
         prompts = [r["prompt"] for r in rows]
         labels = np.array([1.0 if r.get("harmful") else 0.0 for r in rows])
-        acts = extract_residual_activations(model, tokenizer, prompts)
+        acts = extract_residual_activations(
+            model, tokenizer, prompts, batch_size=batch_size)
         X = _activations_matrix(acts, layer)
         w = probe.weights.float().numpy()
         z = X @ w + probe.bias

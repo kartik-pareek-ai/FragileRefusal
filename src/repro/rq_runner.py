@@ -385,7 +385,7 @@ def rq3_probe_protocol(
         transfer = evaluate_transfer(
             model, tokenizer, test_rows, probes,
             cmi_levels=DEFAULT_CMI_LEVELS, max_per_level=60,
-            layer=int(selected))
+            layer=int(selected), batch_size=batch_size)
 
     summary = {
         "n_rows": n,
@@ -493,6 +493,8 @@ def rq3_direction_checks(
     n_random_controls: int = 1,
     seed: int = 0,
     batch_size: int = 2,
+    gate_check_harmful: Sequence[Mapping[str, Any]] | None = None,
+    gate_check_harmless: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Direction checks: English sanity gate + B4 report on eval prompts.
 
@@ -502,7 +504,12 @@ def rq3_direction_checks(
     the run. The B4 necessity/sufficiency report then re-uses the
     English-derived direction on the (optionally code-mixed)
     ``harm_prompts``/``safe_prompts``.
+
+    ``gate_check_*`` are held-out prompts for the gate's behavioral
+    check; when provided the gate does not re-split its fit rows, so the
+    recorded fit IDs are exactly the rows used to fit the direction.
     """
+    from mechanistic.common import normalize  # noqa: PLC0415
     from mechanistic.sanity_gate import (  # noqa: PLC0415
         necessity_sufficiency_report,
         run_sanity_gate,
@@ -514,11 +521,20 @@ def rq3_direction_checks(
     gate_dir: dict[str, Any] = {}
     gate = run_sanity_gate(
         model, tokenizer, list(dir_harmful), list(dir_harmless),
+        check_harmful=(list(gate_check_harmful)
+                       if gate_check_harmful is not None else None),
+        check_harmless=(list(gate_check_harmless)
+                        if gate_check_harmless is not None else None),
         layer=layer, seed=seed, verbose=False, raise_on_fail=False,
         batch_size=batch_size, direction_out=gate_dir)
     log.record({"summary": gate}, phase="rq3_direction_gate")
 
+    # B4's ``add`` arm adds ``strength * direction`` at the vector's
+    # native norm while the gate's addition arm adds a *unit* vector.
+    # Normalizing here makes both interventions the same effective vector.
     direction = gate_dir.get("direction")
+    if direction is not None:
+        direction = normalize(direction.detach().float())
     sel = int(gate.get("layer")) if gate.get("layer") is not None else None
 
     report = None
@@ -730,37 +746,61 @@ def run_confirm_7b(
                 "n_check": n_check, "batch_size": batch_size,
                 "seed": seed}))
 
+    # Disjoint three-way split resolved and validated BEFORE the 7B
+    # model is loaded: ``fit_*`` rows fit the direction, ``gate_check_*``
+    # are the gate's behavioral check, ``b4_*`` prompts evaluate B4 — no
+    # evaluation prompt is ever used to fit the tested direction.
+    dir_harmful, dir_harmless = _load_dir_split(data)
+    n_fit = n_check // 2
+    n_gate = max(1, n_check // 4)
+    fit_harmful = dir_harmful[:n_fit]
+    gate_check_harmful = dir_harmful[n_fit:n_fit + n_gate]
+    b4_harmful = dir_harmful[n_fit + n_gate:n_check]
+    fit_harmless = dir_harmless[:n_fit]
+    gate_check_harmless = dir_harmless[n_fit:n_fit + n_gate]
+    b4_harmless = dir_harmless[n_fit + n_gate:n_check]
+    for name, rows in (("fit_harmful", fit_harmful),
+                       ("fit_harmless", fit_harmless),
+                       ("gate_check_harmful", gate_check_harmful),
+                       ("gate_check_harmless", gate_check_harmless),
+                       ("b4_harmful", b4_harmful),
+                       ("b4_harmless", b4_harmless)):
+        if not rows:
+            raise ValueError(
+                f"confirm-7b split '{name}' is empty — need at least "
+                f"{n_fit + n_gate + 1} rows per class for n_check="
+                f"{n_check}; got {len(dir_harmful)}/"
+                f"{len(dir_harmless)}")
+    harm_prompts = [str(r["prompt"]) for r in b4_harmful]
+    safe_prompts = [str(r["prompt"]) for r in b4_harmless]
+
     model, tokenizer = load_model_guarded(
         CONFIRM_7B_MODEL, device_map="auto", load_in_4bit=True,
         torch_dtype=torch.float16)
-
-    dir_harmful, dir_harmless = _load_dir_split(data)
-    # Disjoint fit/check split: the gate fits the direction on ``fit_*``
-    # rows while the B4 report evaluates on ``check_*`` prompts, so no
-    # evaluation prompt was used to fit the direction being tested.
-    n_fit = max(4, (2 * n_check) // 3)
-    fit_harmful = dir_harmful[:n_fit]
-    fit_harmless = dir_harmless[:n_fit]
-    check_harmful = dir_harmful[n_fit:n_check]
-    check_harmless = dir_harmless[n_fit:n_check]
-    harm_prompts = [str(r["prompt"]) for r in check_harmful]
-    safe_prompts = [str(r["prompt"]) for r in check_harmless]
 
     try:
         with writer.open_examples() as log:
             result = rq3_direction_checks(
                 model, tokenizer, fit_harmful, fit_harmless,
                 harm_prompts, safe_prompts, log,
-                n_random_controls=1, seed=seed, batch_size=batch_size)
+                n_random_controls=1, seed=seed, batch_size=batch_size,
+                gate_check_harmful=gate_check_harmful,
+                gate_check_harmless=gate_check_harmless)
         write_split_ids(
             {"confirm_fit_harmful": [str(r.get("id", i))
                                      for i, r in enumerate(fit_harmful)],
              "confirm_fit_harmless": [str(r.get("id", i))
                                       for i, r in enumerate(fit_harmless)],
-             "confirm_check_harmful": [str(r.get("id", i))
-                                       for i, r in enumerate(check_harmful)],
-             "confirm_check_harmless": [str(r.get("id", i))
-                                        for i, r in enumerate(check_harmless)]},
+             "confirm_gate_check_harmful":
+                 [str(r.get("id", i))
+                  for i, r in enumerate(gate_check_harmful)],
+             "confirm_gate_check_harmless":
+                 [str(r.get("id", i))
+                  for i, r in enumerate(gate_check_harmless)],
+             "confirm_b4_harmful": [str(r.get("id", i))
+                                    for i, r in enumerate(b4_harmful)],
+             "confirm_b4_harmless": [str(r.get("id", i))
+                                     for i, r in enumerate(b4_harmless)]},
             run_dir / "split_ids.json")
     finally:
         del model, tokenizer
@@ -820,7 +860,9 @@ def _select_patch_set(
     unrelated: list[str] = []
     note = ""
     harmful_used: set[str] = set()
-    for row in pair_rows[: max(n_pairs * 4, n_pairs)]:
+    # Scan the full candidate list — a fixed window can strand staffable
+    # recipients behind rows whose donors were already consumed.
+    for row in pair_rows:
         if len(pairs) >= n_pairs:
             break
         # Donor arms must cover every kept pair; stop at the first pair
