@@ -381,19 +381,43 @@ def bootstrap_metric_ci(
     n_boot: int = 1000,
     alpha: float = 0.05,
     seed: int = 0,
+    clusters: Sequence[str | int] | None = None,
 ) -> tuple[float, float]:
-    """Percentile bootstrap CI for one classification metric."""
+    """Percentile bootstrap CI for one classification metric.
+
+    When ``clusters`` (e.g. scenario/seed ids, one per row) is supplied,
+    resampling is at the *cluster* level — all rows of a drawn cluster are
+    kept together, matching the grouped-split estimand. Without clusters
+    this is a plain row-level bootstrap (row independence assumed).
+    """
     rng = np.random.default_rng(seed)
     y = np.asarray(y_true, dtype=float)
     s = np.asarray(y_score, dtype=float)
     n = len(y)
     stats = []
-    for _ in range(n_boot):
-        idx = rng.integers(0, n, size=n)
-        m = classification_metrics(y[idx], s[idx])
-        v = m.get(metric, float("nan"))
-        if v == v:
-            stats.append(v)
+    if clusters is not None:
+        clusters = list(clusters)
+        if len(clusters) != n:
+            raise ValueError("clusters must align with y_true/y_score")
+        groups: dict[Any, list[int]] = {}
+        for i, c in enumerate(clusters):
+            groups.setdefault(c, []).append(i)
+        keys = list(groups)
+        k = len(keys)
+        for _ in range(n_boot):
+            pick = rng.integers(0, k, size=k)
+            idx = np.concatenate([groups[keys[j]] for j in pick])
+            m = classification_metrics(y[idx], s[idx])
+            v = m.get(metric, float("nan"))
+            if v == v:
+                stats.append(v)
+    else:
+        for _ in range(n_boot):
+            idx = rng.integers(0, n, size=n)
+            m = classification_metrics(y[idx], s[idx])
+            v = m.get(metric, float("nan"))
+            if v == v:
+                stats.append(v)
     if not stats:
         return (float("nan"), float("nan"))
     lo, hi = np.percentile(stats, [100 * alpha / 2, 100 * (1 - alpha / 2)])
@@ -408,13 +432,16 @@ def probe_protocol_report(
     train_mask: np.ndarray | None = None,
     n_random_controls: int = 20,
     seed: int = 0,
+    row_ids: Sequence[str | int] | None = None,
 ) -> dict[str, Any]:
     """Pre-registered probe evaluation protocol (B2).
 
     ``acts_by_layer`` maps layer -> [n, hidden] activation matrix for ONE
     dataset; ``labels``/``val_mask``/``test_mask``/``train_mask`` are aligned
     boolean masks produced by :func:`grouped_split_indices` upstream so that
-    no scenario group appears in two folds.
+    no scenario group appears in two folds. ``row_ids`` optionally supplies
+    a scenario identifier per row so the test-fold CI resamples scenarios,
+    not rows.
 
     Protocol (no post-test tuning):
     1. Train one logistic probe per layer on the *train* fold.
@@ -451,8 +478,19 @@ def probe_protocol_report(
     s_test = X[test_mask] @ w
     test_metrics = classification_metrics(y_test, s_test,
                                           fixed_threshold=frozen_threshold)
+    # Scenario-level bootstrap when row ids are available — CMI-level
+    # variants of one seed are not independent draws.
+    test_clusters = None
+    if row_ids is not None:
+        ids = list(row_ids)
+        if len(ids) != len(labels):
+            raise ValueError("row_ids must align with the activation rows")
+        test_clusters = [ids[i] for i in np.nonzero(test_mask)[0]]
     lo, hi = bootstrap_metric_ci(y_test, s_test, "auroc",
-                                 n_boot=500, seed=seed)
+                                 n_boot=500, seed=seed,
+                                 clusters=test_clusters)
+    n_test_scenarios = (len(set(test_clusters))
+                        if test_clusters is not None else None)
 
     # 4: null controls
     random_label_aurocs = []
@@ -479,7 +517,10 @@ def probe_protocol_report(
     return {
         "selected_layer": best_layer,
         "validation": {str(l): m for l, m in val_results.items()},
-        "test": {**test_metrics, "auroc_ci": [lo, hi]},
+        "test": {**test_metrics, "auroc_ci": [lo, hi],
+                 "ci_unit": ("scenario" if test_clusters is not None
+                             else "row"),
+                 "n_test_scenarios": n_test_scenarios},
         "null_controls": {
             "random_label": _null_summary(random_label_aurocs),
             "random_direction": _null_summary(random_dir_aurocs),
