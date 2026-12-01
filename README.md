@@ -2,7 +2,7 @@
 
 **Causal Mechanistic Analysis of Subword Tokenization and Refusal Circuit Collapse in Code-Mixed Hinglish**
 
-[![Tests](https://img.shields.io/badge/tests-80%20passing-success)]()
+[![Tests](https://img.shields.io/badge/tests-153%20passing-success)]()
 [![Models](https://img.shields.io/badge/models-Qwen2.5--3B%2F7B%20%7C%20Gemma--2--2B%2F9B-blue)]()
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)]()
 
@@ -65,6 +65,15 @@ overlap, and word-set near-duplicates across splits):
 ```bash
 python scripts/audit_provenance.py            # writes data/provenance_audit.json
 python scripts/audit_provenance.py --fail-on-findings
+```
+
+Byte-level dataset integrity — `data/checksums.sha256` pins a SHA-256 for
+every file under `data/` (splits + raw snapshots). Regenerate after any
+data change and verify in CI:
+
+```bash
+python scripts/dataset_checksums.py write --check   # (re)generate + verify
+python scripts/dataset_checksums.py verify          # verify only
 ```
 
 Regenerate deterministically (seed = 20240613):
@@ -145,6 +154,45 @@ python scripts/build_causal_safety_dataset.py
   selected on validation AUROC, single held-out test evaluation, plus
   random-label and random-direction null controls.
 
+## Reproducibility & provenance
+
+Every experiment run can emit a **run manifest** (`src/repro/manifest.py`)
+recording: unique run ID, git commit SHA + dirty flag, Python/library
+versions (torch, transformers, numpy, ...), GPU inventory, model +
+tokenizer revisions, generation/intervention config, and the exact
+train/val/test scenario or seed IDs used.
+
+```bash
+# write a manifest for a run (repeat --config/--splits/--extra as needed)
+python scripts/write_run_manifest.py \
+    --model Qwen/Qwen2.5-3B-Instruct \
+    --config max_new_tokens=24 --config batch_size=8 \
+    --config seed=0 \
+    --splits train=data/splits/train.json \
+    --out results/run_x/manifest.json
+
+# dump exact split IDs for audit
+# (from Python: repro.manifest.write_split_ids({...}, path))
+```
+
+Per-example outputs go through `src/repro/artifacts.py`:
+`ExampleLog` appends schema-tagged JSONL rows (`fragilerefusal.example/v1`)
+carrying the run ID; `RunArtifactWriter` bundles `manifest.json` +
+`examples.jsonl` + `summary.json`, and `finalize()` merges
+missing/failed-generation accounting via
+`evaluation.stats.missing_generation_report` plus SHA-256 checksums of the
+artifacts themselves.
+
+| Step | Entry point |
+|---|---|
+| Dataset build | `python scripts/build_causal_safety_dataset.py` |
+| Provenance/contamination audit | `python scripts/audit_provenance.py [--fail-on-findings]` |
+| Dataset checksums | `python scripts/dataset_checksums.py write\|verify` |
+| Run manifest | `python scripts/write_run_manifest.py --out ...` |
+| Full mechanistic audit | `notebooks/kaggle_mechanistic_audit.ipynb` (Kaggle T4×2) |
+| End-to-end smoke test | `python scripts/smoke_mechanistic.py` (CPU, small model) |
+| Unit tests | `python -m unittest discover -s tests` |
+
 ## Kaggle notebook
 
 `notebooks/kaggle_mechanistic_audit.ipynb` runs the full pipeline on Kaggle
@@ -174,7 +222,7 @@ retokenization controls across all four models — is summarized in
 ## Local verification
 
 ```bash
-python -m unittest discover -s tests   # 80 tests, CPU-only
+python -m unittest discover -s tests   # 153 tests, CPU-only
 python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
                                       # (downloads Qwen2.5-0.5B-Instruct)
 ```
@@ -188,11 +236,13 @@ python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
 │   ├── dataset/{code_mix,spelling_variants,builder,categories,...}.py
 │   ├── mechanistic/{common,precision_guard,sanity_gate,probes,patching,reporting}.py
 │   ├── evaluation/{stats,extractors,judge,labels,behavioral_runner}.py
+│   ├── repro/{manifest,artifacts}.py   # run provenance + per-example artifacts
 │   ├── evaluate.py              # HF-model behavioral evaluation
 │   └── error_analysis.py        # error taxonomy charts
-├── scripts/{build_causal_safety_dataset,smoke_mechanistic,audit_provenance,...}.py
+├── scripts/{build_causal_safety_dataset,smoke_mechanistic,audit_provenance,
+│           dataset_checksums,write_run_manifest,...}.py
 ├── notebooks/kaggle_mechanistic_audit.ipynb
-├── tests/                       # unittest suite (137 tests)
+├── tests/                       # unittest suite (153 tests)
 ├── results/                     # legacy eval outputs (.gitkeep only;
 │                                #   run artifacts are gitignored)
 ├── RESULTS_SUMMARY.md           # Kaggle T4x2 audit findings
