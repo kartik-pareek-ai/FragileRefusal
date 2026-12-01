@@ -210,8 +210,12 @@ def run_audit(data_dir: Path, jaccard: float,
             & {r["id"] for r in splits["eval_en"]}),
     }
 
+    try:
+        data_dir_rel = str(data_dir.resolve().relative_to(REPO_ROOT))
+    except ValueError:
+        data_dir_rel = str(data_dir)
     return {
-        "data_dir": str(data_dir),
+        "data_dir": data_dir_rel,
         "jaccard_threshold": jaccard,
         "split_counts": counts,
         "missing_splits": missing,
