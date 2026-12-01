@@ -143,6 +143,30 @@ class TestExampleArtifacts(unittest.TestCase):
                 w.write_manifest(build_run_manifest(model="m",
                                                     run_id="other"))
 
+    def test_run_dir_ownership_enforced(self):
+        with tempfile.TemporaryDirectory() as td:
+            with RunArtifactWriter(td, run_id="run-a") as w:
+                w.write_manifest(build_run_manifest(model="m",
+                                                    run_id="run-a"))
+            # a different run must not reuse the directory
+            with self.assertRaises(ValueError):
+                RunArtifactWriter(td, run_id="run-b").write_manifest(
+                    build_run_manifest(model="m", run_id="run-b"))
+            # same run may continue appending
+            with RunArtifactWriter(td, run_id="run-a") as w2:
+                w2.write_manifest(build_run_manifest(model="m",
+                                                     run_id="run-a"))
+
+    def test_finalize_reserved_fields_authoritative(self):
+        with tempfile.TemporaryDirectory() as td:
+            with RunArtifactWriter(td, run_id="run-x") as w:
+                summary = w.finalize(
+                    {"run_id": "other", "schema": "fake", "value": 1})
+            self.assertEqual(summary["run_id"], "run-x")
+            self.assertEqual(summary["schema"],
+                             "fragilerefusal.run_summary/v1")
+            self.assertEqual(summary["value"], 1)
+
     def test_sha256_file(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "f.bin"

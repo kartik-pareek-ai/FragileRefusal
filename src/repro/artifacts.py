@@ -91,6 +91,34 @@ class RunArtifactWriter:
         self.summary_path = self.run_dir / "summary.json"
         self._log: ExampleLog | None = None
 
+    # -- run-dir ownership -------------------------------------------------
+
+    def _check_ownership(self) -> None:
+        """Reject reuse of a run directory owned by a different run_id."""
+        if self.manifest_path.exists():
+            try:
+                existing = json.loads(
+                    self.manifest_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                existing = {}
+            owner = existing.get("run_id")
+            if owner and owner != self.run_id:
+                raise ValueError(
+                    f"run_dir {self.run_dir} already contains artifacts for "
+                    f"run_id {owner!r}; refusing to mix runs")
+        elif self.examples_path.exists():
+            # no manifest yet — fall back to the first example row's run_id
+            try:
+                with open(self.examples_path, encoding="utf-8") as fh:
+                    first = json.loads(fh.readline())
+                owner = first.get("run_id")
+            except (OSError, json.JSONDecodeError, StopIteration):
+                owner = None
+            if owner and owner != self.run_id:
+                raise ValueError(
+                    f"run_dir {self.run_dir} already contains examples for "
+                    f"run_id {owner!r}; refusing to mix runs")
+
     # -- manifest ---------------------------------------------------------
 
     def write_manifest(self, manifest: Mapping[str, Any]) -> Path:
@@ -101,12 +129,14 @@ class RunArtifactWriter:
                 f"artifact writer run_id {self.run_id!r} — build the "
                 "manifest with run_id=self.run_id so all artifacts "
                 "identify one run")
+        self._check_ownership()
         return save_run_manifest(manifest, self.manifest_path)
 
     # -- examples ---------------------------------------------------------
 
     def open_examples(self) -> ExampleLog:
         """Open (append-mode) the per-example JSONL log."""
+        self._check_ownership()
         self._log = ExampleLog(self.examples_path, self.run_id)
         return self._log
 
@@ -148,6 +178,14 @@ class RunArtifactWriter:
         }
         if summary:
             payload.update(dict(summary))
+        # Reserved provenance fields are authoritative — caller metrics
+        # cannot relabel the run or overwrite the computed counts.
+        payload.update({
+            "schema": SUMMARY_SCHEMA,
+            "run_id": self.run_id,
+            "run_dir": str(self.run_dir),
+            "n_examples": n_examples,
+        })
         if expected_ids is not None or observed_rows is not None:
             from evaluation.stats import missing_generation_report  # noqa: PLC0415
 
