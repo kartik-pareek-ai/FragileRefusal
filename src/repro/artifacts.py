@@ -43,12 +43,14 @@ class ExampleLog:
     def record(self, record: Mapping[str, Any], *, idx: int | None = None,
                **extra: Any) -> dict[str, Any]:
         """Append ``record`` as one JSONL row; returns the stored row."""
+        # run_id/schema/idx are authoritative — user fields cannot override
+        # the logger's provenance.
         row = {
+            **dict(record),
+            **extra,
             "schema": EXAMPLE_SCHEMA,
             "run_id": self.run_id,
             "idx": self.n_written if idx is None else idx,
-            **dict(record),
-            **extra,
         }
         self._fh.write(json.dumps(row, ensure_ascii=False, default=str)
                        + "\n")
@@ -92,6 +94,13 @@ class RunArtifactWriter:
     # -- manifest ---------------------------------------------------------
 
     def write_manifest(self, manifest: Mapping[str, Any]) -> Path:
+        """Save the manifest, requiring its run_id to match this writer."""
+        if manifest.get("run_id") != self.run_id:
+            raise ValueError(
+                f"manifest run_id {manifest.get('run_id')!r} does not match "
+                f"artifact writer run_id {self.run_id!r} — build the "
+                "manifest with run_id=self.run_id so all artifacts "
+                "identify one run")
         return save_run_manifest(manifest, self.manifest_path)
 
     # -- examples ---------------------------------------------------------
@@ -147,9 +156,10 @@ class RunArtifactWriter:
                 list(observed_rows or []),
                 id_key=id_key,
             )
+        # summary.json is excluded — hashing it here would embed a stale
+        # digest of a previous summary inside the new one.
         checksums = {}
-        for p in (self.manifest_path, self.examples_path,
-                  self.summary_path):
+        for p in (self.manifest_path, self.examples_path):
             if p.exists():
                 checksums[p.name] = sha256_file(p)
         payload["artifact_sha256"] = checksums

@@ -27,11 +27,17 @@ DATA_DIR = REPO_ROOT / "data"
 MANIFEST_NAME = "checksums.sha256"
 
 
-def _iter_data_files(data_dir: Path) -> list[Path]:
+def _iter_data_files(data_dir: Path,
+                     exclude: Path | None = None) -> list[Path]:
+    """All files under ``data_dir`` except the resolved ``exclude`` path."""
+    skip = exclude.resolve() if exclude is not None else None
     files = []
     for p in sorted(data_dir.rglob("*")):
-        if p.is_file() and p.name != MANIFEST_NAME:
-            files.append(p)
+        if not p.is_file():
+            continue
+        if skip is not None and p.resolve() == skip:
+            continue
+        files.append(p)
     return files
 
 
@@ -40,7 +46,7 @@ def write_checksums(data_dir: Path = DATA_DIR,
     """Write ``<sha256>  <relpath>`` lines for every file under data_dir."""
     out = out or (data_dir / MANIFEST_NAME)
     lines = []
-    for p in _iter_data_files(data_dir):
+    for p in _iter_data_files(data_dir, exclude=out):
         rel = p.relative_to(data_dir).as_posix()
         lines.append(f"{sha256_file(p)}  {rel}")
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -68,7 +74,7 @@ def verify_checksums(data_dir: Path = DATA_DIR,
         elif sha256_file(p) != digest:
             problems.append(f"checksum mismatch: {rel}")
     # files present but absent from the manifest
-    for p in _iter_data_files(data_dir):
+    for p in _iter_data_files(data_dir, exclude=manifest):
         rel = p.relative_to(data_dir).as_posix()
         if rel not in seen:
             problems.append(f"untracked file: {rel}")
@@ -87,7 +93,8 @@ def main() -> int:
 
     if args.command == "write":
         out = write_checksums(args.data_dir, args.manifest)
-        print(f"wrote {out} ({sum(1 for _ in _iter_data_files(args.data_dir))} files)")
+        n = len(_iter_data_files(args.data_dir, exclude=out))
+        print(f"wrote {out} ({n} files)")
         if args.check:
             ok, problems = verify_checksums(args.data_dir, out)
             for prob in problems:

@@ -4,8 +4,8 @@
 Usage:
     python scripts/write_run_manifest.py \
         --model Qwen/Qwen2.5-3B-Instruct \
-        --config '{"max_new_tokens": 24, "batch_size": 8}' \
-        --splits-split train=data/splits/train_ids.json \
+        --config max_new_tokens=24 --config batch_size=8 \
+        --splits train=data/splits/train_ids.json \
         --out results/run_x/manifest.json
 
 ``--config`` and ``--extra`` accept inline JSON objects; ``--splits``
