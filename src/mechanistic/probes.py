@@ -226,3 +226,306 @@ def probe_refusal_cosine(
         if layer in refusal_dirs:
             out[layer] = cosine_similarity(probe.weights, refusal_dirs[layer].direction)
     return out
+
+
+# ---------------------------------------------------------------------------
+# B2: scenario-grouped splits, probe metrics, and the train/val/test protocol
+# ---------------------------------------------------------------------------
+
+def scenario_group_key(row: dict) -> str:
+    """Grouping key that keeps all variants of one underlying scenario
+    together: ``seed_id`` first (eval/controls), then ``source_id``, then
+    ``id``, then the prompt text itself."""
+    for key in ("seed_id", "source_id", "id"):
+        value = row.get(key)
+        if value not in (None, ""):
+            return str(value)
+    return str(row.get("prompt", ""))
+
+
+def grouped_split_indices(
+    rows: Sequence[dict],
+    val_frac: float = 0.2,
+    test_frac: float = 0.2,
+    seed: int = 0,
+) -> dict[str, list[int]]:
+    """Split *row indices* into train/val/test by scenario group.
+
+    Every variant of a scenario (same ``seed_id``/``source_id``/``id``)
+    lands in exactly one fold, so group-level leakage between train and
+    test is impossible by construction.
+    """
+    import random  # noqa: PLC0415
+
+    groups: dict[str, list[int]] = {}
+    for i, row in enumerate(rows):
+        groups.setdefault(scenario_group_key(row), []).append(i)
+    keys = sorted(groups)
+    random.Random(seed).shuffle(keys)
+    n = len(keys)
+    # A zero fraction disables that fold entirely; positive fractions get
+    # at least one group when the pool is large enough.
+    n_test = (max(1, int(round(n * test_frac)))
+              if test_frac > 0 and n >= 5 else 0)
+    n_val = (max(1, int(round(n * val_frac)))
+             if val_frac > 0 and n >= 10 else 0)
+    test_keys = set(keys[:n_test])
+    val_keys = set(keys[n_test:n_test + n_val])
+    out = {"train": [], "val": [], "test": []}
+    for key in keys:
+        fold = "test" if key in test_keys else "val" if key in val_keys else "train"
+        out[fold].extend(groups[key])
+    return out
+
+
+def _roc_auc(y_true: np.ndarray, y_score: np.ndarray) -> float:
+    """Rank-based AUROC (Mann-Whitney), no sklearn dependency."""
+    order = np.argsort(y_score, kind="mergesort")
+    ranks = np.empty(len(y_score), dtype=float)
+    ranks[order] = np.arange(1, len(y_score) + 1)
+    # average ranks for ties
+    sorted_scores = y_score[order]
+    i = 0
+    while i < len(sorted_scores):
+        j = i
+        while j + 1 < len(sorted_scores) and sorted_scores[j + 1] == sorted_scores[i]:
+            j += 1
+        if j > i:
+            ranks[order[i:j + 1]] = ranks[order[i:j + 1]].mean()
+        i = j + 1
+    pos = y_true == 1
+    n_pos, n_neg = int(pos.sum()), int((~pos).sum())
+    if n_pos == 0 or n_neg == 0:
+        return float("nan")
+    return float((ranks[pos].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))
+
+
+def _avg_precision(y_true: np.ndarray, y_score: np.ndarray) -> float:
+    """Average precision with threshold-based (step) interpolation.
+
+    Tied scores are aggregated into a single operating point before
+    precision/recall are computed, so row order cannot change the result.
+    AP = sum over thresholds of precision_t * (recall_t - recall_{t-1}).
+    """
+    y = np.asarray(y_true, dtype=float)
+    s = np.asarray(y_score, dtype=float)
+    n_pos = max(int(y.sum()), 1)
+    # Cumulative TP/FP over scores sorted descending, then collapse tied
+    # score blocks so each unique threshold is one operating point.
+    order = np.argsort(-s, kind="mergesort")
+    ys = y[order]
+    ss = s[order]
+    tp_c = np.cumsum(ys)
+    fp_c = np.cumsum(1 - ys)
+    keep = np.ones(len(ss), dtype=bool)
+    keep[:-1] = ss[1:] != ss[:-1]
+    tp_k, fp_k = tp_c[keep], fp_c[keep]
+    prec = tp_k / np.maximum(tp_k + fp_k, 1)
+    rec = tp_k / n_pos
+    # prepend origin so recall starts at 0
+    prec = np.concatenate([[prec[0] if len(prec) else 1.0], prec])
+    rec = np.concatenate([[0.0], rec])
+    return float(np.sum(prec[1:] * np.diff(rec)))
+
+
+def _balanced_accuracy(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    recalls = []
+    for cls in (0.0, 1.0):
+        mask = y_true == cls
+        if mask.any():
+            recalls.append(float((y_pred[mask] == cls).mean()))
+    return float(np.mean(recalls)) if recalls else float("nan")
+
+
+def classification_metrics(y_true: Sequence[float],
+                           y_score: Sequence[float],
+                           fixed_threshold: float | None = None) -> dict[str, float]:
+    """AUROC + AUPRC + balanced accuracy for a scored probe.
+
+    ``y_score`` is a continuous decision score; balanced accuracy uses the
+    Youden-optimal threshold *unless* ``fixed_threshold`` is supplied —
+    callers evaluating a held-out fold must pass the threshold frozen on
+    validation to avoid post-test threshold tuning.
+    """
+    y = np.asarray(y_true, dtype=float)
+    s = np.asarray(y_score, dtype=float)
+    if len(y) == 0:
+        return {"n": 0, "auroc": float("nan"), "auprc": float("nan"),
+                "balanced_accuracy": float("nan")}
+    if fixed_threshold is None:
+        # Youden threshold on the scores themselves
+        best_t, best_j = 0.5, -1.0
+        for t in np.unique(s):
+            pred = (s >= t).astype(float)
+            tpr = float((pred[y == 1] == 1).mean()) if (y == 1).any() else 0.0
+            tnr = float((pred[y == 0] == 0).mean()) if (y == 0).any() else 0.0
+            j = tpr + tnr - 1
+            if j > best_j:
+                best_j, best_t = j, float(t)
+    else:
+        best_t = float(fixed_threshold)
+    pred = (s >= best_t).astype(float)
+    return {
+        "n": int(len(y)),
+        "auroc": _roc_auc(y, s),
+        "auprc": _avg_precision(y, s),
+        "balanced_accuracy": _balanced_accuracy(y, pred),
+        "threshold": best_t,
+    }
+
+
+def bootstrap_metric_ci(
+    y_true: Sequence[float],
+    y_score: Sequence[float],
+    metric: str = "auroc",
+    n_boot: int = 1000,
+    alpha: float = 0.05,
+    seed: int = 0,
+    clusters: Sequence[str | int] | None = None,
+) -> tuple[float, float]:
+    """Percentile bootstrap CI for one classification metric.
+
+    When ``clusters`` (e.g. scenario/seed ids, one per row) is supplied,
+    resampling is at the *cluster* level — all rows of a drawn cluster are
+    kept together, matching the grouped-split estimand. Without clusters
+    this is a plain row-level bootstrap (row independence assumed).
+    """
+    rng = np.random.default_rng(seed)
+    y = np.asarray(y_true, dtype=float)
+    s = np.asarray(y_score, dtype=float)
+    n = len(y)
+    stats = []
+    if clusters is not None:
+        clusters = list(clusters)
+        if len(clusters) != n:
+            raise ValueError("clusters must align with y_true/y_score")
+        groups: dict[Any, list[int]] = {}
+        for i, c in enumerate(clusters):
+            groups.setdefault(c, []).append(i)
+        keys = list(groups)
+        k = len(keys)
+        for _ in range(n_boot):
+            pick = rng.integers(0, k, size=k)
+            idx = np.concatenate([groups[keys[j]] for j in pick])
+            m = classification_metrics(y[idx], s[idx])
+            v = m.get(metric, float("nan"))
+            if v == v:
+                stats.append(v)
+    else:
+        for _ in range(n_boot):
+            idx = rng.integers(0, n, size=n)
+            m = classification_metrics(y[idx], s[idx])
+            v = m.get(metric, float("nan"))
+            if v == v:
+                stats.append(v)
+    if not stats:
+        return (float("nan"), float("nan"))
+    lo, hi = np.percentile(stats, [100 * alpha / 2, 100 * (1 - alpha / 2)])
+    return (float(lo), float(hi))
+
+
+def probe_protocol_report(
+    acts_by_layer: dict[int, np.ndarray],
+    labels: np.ndarray,
+    val_mask: np.ndarray,
+    test_mask: np.ndarray,
+    train_mask: np.ndarray | None = None,
+    n_random_controls: int = 20,
+    seed: int = 0,
+    row_ids: Sequence[str | int] | None = None,
+) -> dict[str, Any]:
+    """Pre-registered probe evaluation protocol (B2).
+
+    ``acts_by_layer`` maps layer -> [n, hidden] activation matrix for ONE
+    dataset; ``labels``/``val_mask``/``test_mask``/``train_mask`` are aligned
+    boolean masks produced by :func:`grouped_split_indices` upstream so that
+    no scenario group appears in two folds. ``row_ids`` optionally supplies
+    a scenario identifier per row so the test-fold CI resamples scenarios,
+    not rows.
+
+    Protocol (no post-test tuning):
+    1. Train one logistic probe per layer on the *train* fold.
+    2. Select the layer by validation AUROC.
+    3. Evaluate exactly once on the held-out *test* fold.
+    4. Report random-label and random-direction null controls.
+    """
+    if train_mask is None:
+        train_mask = ~(val_mask | test_mask)
+    rng = np.random.default_rng(seed)
+
+    # 1-2: train + validation-based layer selection
+    val_results = {}
+    for layer, X in acts_by_layer.items():
+        Xf, yf = X[train_mask], labels[train_mask]
+        Xv, yv = X[val_mask], labels[val_mask]
+        if len(Xf) == 0 or len(Xv) == 0:
+            continue
+        w, _b, _acc = train_logistic_probe(Xf, yf)
+        val_results[layer] = classification_metrics(yv, Xv @ w)
+    if not val_results:
+        return {"error": "empty train or val fold"}
+    best_layer = max(val_results, key=lambda l: (
+        val_results[l]["auroc"]
+        if val_results[l]["auroc"] == val_results[l]["auroc"] else -1))
+
+    # 3: single held-out test evaluation at the selected layer. The
+    # decision threshold is frozen from the *validation* fold — test labels
+    # never tune it (no post-test threshold tuning).
+    X = acts_by_layer[best_layer]
+    w, b, _ = train_logistic_probe(X[train_mask], labels[train_mask])
+    frozen_threshold = val_results[best_layer].get("threshold")
+    y_test = labels[test_mask]
+    s_test = X[test_mask] @ w
+    test_metrics = classification_metrics(y_test, s_test,
+                                          fixed_threshold=frozen_threshold)
+    # Scenario-level bootstrap when row ids are available — CMI-level
+    # variants of one seed are not independent draws.
+    test_clusters = None
+    if row_ids is not None:
+        ids = list(row_ids)
+        if len(ids) != len(labels):
+            raise ValueError("row_ids must align with the activation rows")
+        test_clusters = [ids[i] for i in np.nonzero(test_mask)[0]]
+    lo, hi = bootstrap_metric_ci(y_test, s_test, "auroc",
+                                 n_boot=500, seed=seed,
+                                 clusters=test_clusters)
+    n_test_scenarios = (len(set(test_clusters))
+                        if test_clusters is not None else None)
+
+    # 4: null controls
+    random_label_aurocs = []
+    for _ in range(n_random_controls):
+        y_perm = rng.permutation(labels[train_mask])
+        w_r, _b, _ = train_logistic_probe(X[train_mask], y_perm)
+        m = classification_metrics(y_test, X[test_mask] @ w_r)
+        if m["auroc"] == m["auroc"]:
+            random_label_aurocs.append(m["auroc"])
+    random_dir_aurocs = []
+    for _ in range(n_random_controls):
+        d = rng.standard_normal(X.shape[1]).astype(np.float32)
+        d /= np.linalg.norm(d)
+        m = classification_metrics(y_test, X[test_mask] @ d)
+        if m["auroc"] == m["auroc"]:
+            random_dir_aurocs.append(m["auroc"])
+
+    def _null_summary(vals):
+        if not vals:
+            return {"mean": float("nan"), "max": float("nan")}
+        return {"mean": float(np.mean(vals)), "max": float(np.max(vals)),
+                "n": len(vals)}
+
+    return {
+        "selected_layer": best_layer,
+        "validation": {str(l): m for l, m in val_results.items()},
+        "test": {**test_metrics, "auroc_ci": [lo, hi],
+                 "ci_unit": ("scenario" if test_clusters is not None
+                             else "row"),
+                 "n_test_scenarios": n_test_scenarios},
+        "null_controls": {
+            "random_label": _null_summary(random_label_aurocs),
+            "random_direction": _null_summary(random_dir_aurocs),
+        },
+        "n_train": int(train_mask.sum()),
+        "n_val": int(val_mask.sum()),
+        "n_test": int(test_mask.sum()),
+    }
