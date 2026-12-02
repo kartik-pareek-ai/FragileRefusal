@@ -1,5 +1,35 @@
 # FragileRefusal — Mechanistic & Code-Switching Results
 
+## Matched RQ audit (Kaggle T4×2, 2026-12-02) — primary results
+
+Full write-up: [`paper/fragilerefusal_paper.pdf`](paper/fragilerefusal_paper.pdf)
+(source [`paper/manuscript.md`](paper/manuscript.md)). Runs:
+`rq-qwen25_3b-20261202T102456Z-97a95212`,
+`rq-gemma2_2b-20261202T104956Z-da6f22ce`, confirm
+`rq-confirm-7b-20261202T124905Z-8ef49b92` (4-bit NF4).
+
+- **RQ1 behavioral:** 400 scored prompts/model (`n_ok=400, n_failed=0`
+  verified from `examples.jsonl` — the published `n_failed=400` was a
+  generation-accounting key bug, fixed in PR #11). Aggregate labels:
+  refusal 19.0% (Qwen) / 30.3% (Gemma); `unclear` 61.3% / 57.8%.
+  Per-CMI-level harmful refusal declines monotonically with realized CMI:
+  Qwen 50.0%→30.0%, Gemma 65.0%→52.5% (level 0→4, n=40/level).
+  Harmless prompts produced zero `refusal` labels in both models.
+- **RQ2 retokenization:** refusal-margin deltas at constant meaning/CMI
+  are near zero — Qwen Δ=0.028 (frac_positive 0.509), Gemma Δ=0.286
+  (0.531) — arguing against pure subword-fertility stress.
+- **RQ3 probes:** test AUROC 0.998 (Qwen, layer 16) / 1.000 (Gemma,
+  layer 5) vs null maxima ≤0.93; cross-CMI transfer degrades in Qwen
+  (0.75 → 0.625) but stays ≥0.94 in Gemma.
+- **RQ3 patching:** Qwen matched-English patching recovers refusal margin
+  (peak Δ=2.07 at layer 29, earliest sufficient layer 20); Gemma's
+  matched-English deltas are negative at all 26 layers.
+- **Direction checks:** Qwen gate passes necessity (ablation drop 0.542)
+  but fails sufficiency (addition rise 0.0); Gemma fails outright
+  (drop 0.125). 7B confirm: necessity passes, sufficiency fails.
+
+## Earlier mechanistic audit (Kaggle T4×2)
+
 ## Models & Execution Status
 - **Completed Runs:** `Qwen2.5-7B-Instruct` (sanity gate + probes/transfer), `Qwen2.5-3B-Instruct` (causal patching, head knockout, retokenization controls), and `Gemma-2-2B` (probes/transfer + layer patching).
 - **Hardware Constraint (`Gemma-2-9B`):** Hit `CUDA out of memory` (`14.51 GiB` used out of `14.56 GiB`) during activation extraction on the available GPU.

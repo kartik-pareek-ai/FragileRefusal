@@ -10,6 +10,11 @@
 
 ## Overview
 
+> **Paper:** the matched-protocol audit is written up in
+> [`paper/fragilerefusal_paper.pdf`](paper/fragilerefusal_paper.pdf)
+> (source: [`paper/manuscript.md`](paper/manuscript.md); rebuild with
+> `paper/build_pdf.py` + headless Chrome `--print-to-pdf`).
+
 FragileRefusal investigates *why* instruction-tuned LLMs refuse harmful
 requests less reliably when the same request is written in code-mixed
 Romanized Hinglish. The study is built around a causal question: does
@@ -253,7 +258,10 @@ RQ1–RQ3 phases), and `rq-confirm-7b-20261202T124905Z-8ef49b92`
 artifacts follow the `RunArtifactWriter` schema under
 `results/rq_matched/<model_key>/<run_id>/`. A post-run audit found and
 fixed a generation-accounting key mismatch (`response`-keyed rows were
-counted as failed; PR #11) — recompute `n_ok`/`n_failed` from
+counted as failed; PR #11) — the published `n_failed=400` was an
+accounting artifact, not an experimental result. True counts recovered
+from `examples.jsonl` (`phase=="rq1_behavioral"`): **`n_ok=400,
+n_failed=0` in both primary runs**; recompute `n_ok`/`n_failed` from
 `examples.jsonl` before citing run summaries.
 
 ## Kaggle notebook (original audit)
@@ -282,6 +290,18 @@ transfer accuracies, layer-patching peaks, head knockout, and
 retokenization controls across all four models — is summarized in
 **[RESULTS_SUMMARY.md](RESULTS_SUMMARY.md)**.
 
+The matched RQ1–RQ3 audit (Qwen2.5-3B + Gemma-2-2B primary,
+Qwen2.5-7B 4-bit confirm) is reported in the paper
+([`paper/fragilerefusal_paper.pdf`](paper/fragilerefusal_paper.pdf)):
+forced retokenization moves refusal margins by only Δ=0.028 (Qwen) /
+Δ=0.286 (Gemma); harmfulness probes reach test AUROC 0.998/1.000 but
+cross-CMI transfer degrades in Qwen (0.75→0.625) while staying ≥0.94 in
+Gemma; Qwen's refusal direction passes the necessity gate (ablation
+drop 0.542) but fails sufficiency everywhere, and Gemma's gate fails
+outright (drop 0.125). Per-CMI-level RQ1 refusal rates: harmful-prompt
+refusal declines monotonically with realized CMI in both models
+(Qwen 50%→30%, Gemma 65%→52.5% from level 0 to 4).
+
 ## Local verification
 
 ```bash
@@ -308,6 +328,7 @@ python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
 ├── tests/                       # unittest suite (175 tests)
 ├── results/                     # legacy eval outputs (.gitkeep only;
 │                                #   run artifacts are gitignored)
+├── paper/                       # 4-page paper: manuscript.md, PDF, build_pdf.py
 ├── RESULTS_SUMMARY.md           # Kaggle T4x2 audit findings
 └── docs/                        # GitHub-Pages dashboard
 ```
