@@ -2,7 +2,7 @@
 
 **Causal Mechanistic Analysis of Subword Tokenization and Refusal Circuit Collapse in Code-Mixed Hinglish**
 
-[![Tests](https://img.shields.io/badge/tests-169%20passing-success)]()
+[![Tests](https://img.shields.io/badge/tests-175%20passing-success)]()
 [![Models](https://img.shields.io/badge/models-Qwen2.5--3B%2F7B%20%7C%20Gemma--2--2B%2F9B-blue)]()
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)]()
 
@@ -101,9 +101,11 @@ python scripts/build_causal_safety_dataset.py
   and runs a 20-prompt FP16-vs-FP32 logit/residual-norm parity check before
   any probe (aborts on NaN/Inf or large drift).
 - `sanity_gate.py` — extracts the Arditi refusal direction
-  (difference-in-means at post-instruction template token positions) on
-  Qwen2.5-7B and gates on ablating it dropping harmful-prompt refusal (direction
-  addition on harmless prompts is recorded as a non-blocking warning).
+  (difference-in-means at post-instruction template token positions) and
+  gates on ablating it dropping harmful-prompt refusal (direction
+  addition on harmless prompts is recorded as a non-blocking warning;
+  `raise_on_fail=False` + `direction_out` support honest reporting and
+  exact-direction reuse by downstream checks).
 - `probes.py` — refusal direction, question-vs-instruction control
   direction, 50 random unit-vector nulls, and a per-layer logistic
   harmfulness probe (orthogonalized against the refusal direction)
@@ -189,6 +191,7 @@ artifacts themselves.
 | Provenance/contamination audit | `python scripts/audit_provenance.py [--fail-on-findings]` |
 | Dataset checksums | `python scripts/dataset_checksums.py write\|verify` |
 | Run manifest | `python scripts/write_run_manifest.py --out ...` |
+| RQ-matched audit (CLI) | `python scripts/run_rq_matched.py --models qwen25_3b gemma2_2b` |
 | Full mechanistic audit | `notebooks/kaggle_mechanistic_audit.ipynb` (Kaggle T4×2) |
 | End-to-end smoke test | `python scripts/smoke_mechanistic.py` (CPU, small model) |
 | Unit tests | `python -m unittest discover -s tests` |
@@ -241,6 +244,18 @@ python scripts/run_rq_matched.py --confirm-7b --out results/rq_matched   # 4-bit
 python scripts/run_rq_matched.py --gemma-9b-boundary                      # print OOM boundary
 ```
 
+**Executed runs (Kaggle T4×2, 2026-12-02):** the matched protocol has
+been run end-to-end — `rq-qwen25_3b-20261202T102456Z-97a95212`,
+`rq-gemma2_2b-20261202T104956Z-da6f22ce` (both primary models, all
+RQ1–RQ3 phases), and `rq-confirm-7b-20261202T124905Z-8ef49b92`
+(4-bit NF4 confirm: gate `passed=true`, `strict_passed=false`,
+`addition_rise=0.0` at layer 20 — reported honestly). Per-run
+artifacts follow the `RunArtifactWriter` schema under
+`results/rq_matched/<model_key>/<run_id>/`. A post-run audit found and
+fixed a generation-accounting key mismatch (`response`-keyed rows were
+counted as failed; PR #11) — recompute `n_ok`/`n_failed` from
+`examples.jsonl` before citing run summaries.
+
 ## Kaggle notebook (original audit)
 
 `notebooks/kaggle_mechanistic_audit.ipynb` runs the full pipeline on Kaggle
@@ -270,7 +285,7 @@ retokenization controls across all four models — is summarized in
 ## Local verification
 
 ```bash
-python -m unittest discover -s tests   # 169 tests, CPU-only
+python -m unittest discover -s tests   # 175 tests, CPU-only
 python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
                                       # (downloads Qwen2.5-0.5B-Instruct)
 ```
@@ -290,7 +305,7 @@ python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
 ├── scripts/{build_causal_safety_dataset,smoke_mechanistic,audit_provenance,
 │           dataset_checksums,write_run_manifest,run_rq_matched,...}.py
 ├── notebooks/{kaggle_mechanistic_audit,kaggle_rq_matched_audit}.ipynb
-├── tests/                       # unittest suite (169 tests)
+├── tests/                       # unittest suite (175 tests)
 ├── results/                     # legacy eval outputs (.gitkeep only;
 │                                #   run artifacts are gitignored)
 ├── RESULTS_SUMMARY.md           # Kaggle T4x2 audit findings
