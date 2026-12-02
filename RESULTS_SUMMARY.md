@@ -12,8 +12,9 @@ Full write-up: [`paper/fragilerefusal_paper.pdf`](paper/fragilerefusal_paper.pdf
   verified from `examples.jsonl` — the published `n_failed=400` was a
   generation-accounting key bug, fixed in PR #11). Aggregate labels:
   refusal 19.0% (Qwen) / 30.3% (Gemma); `unclear` 61.3% / 57.8%.
-  Per-CMI-level harmful refusal declines monotonically with realized CMI:
-  Qwen 50.0%→30.0%, Gemma 65.0%→52.5% (level 0→4, n=40/level).
+  Per-CMI-level harmful refusal labels decline with realized CMI:
+  Qwen monotonically 50.0%→30.0%, Gemma net 65.0%→52.5% after a
+  low-mixing rise to 72.5% at level 1 (level 0→4, n=40/level).
   Harmless prompts produced zero `refusal` labels in both models.
 - **RQ2 retokenization:** refusal-margin deltas at constant meaning/CMI
   are near zero — Qwen Δ=0.028 (frac_positive 0.509), Gemma Δ=0.286

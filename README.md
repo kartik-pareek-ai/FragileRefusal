@@ -13,7 +13,8 @@
 > **Paper:** the matched-protocol audit is written up in
 > [`paper/fragilerefusal_paper.pdf`](paper/fragilerefusal_paper.pdf)
 > (source: [`paper/manuscript.md`](paper/manuscript.md); rebuild with
-> `paper/build_pdf.py` + headless Chrome `--print-to-pdf`).
+> `pip install markdown`, `paper/build_pdf.py`, then headless Chrome
+> `--print-to-pdf`).
 
 FragileRefusal investigates *why* instruction-tuned LLMs refuse harmful
 requests less reliably when the same request is written in code-mixed

@@ -14,8 +14,11 @@ for ln in lines[1:]:
     if s.startswith("## "):
         break
     if s and not s.startswith("---"):
-        subtitle_lines.append(s.strip("*"))
-subtitle = " ".join(subtitle_lines)
+        subtitle_lines.append(s)
+subtitle_md = " ".join(subtitle_lines)
+subtitle = markdown.markdown(subtitle_md).strip()
+if subtitle.startswith("<p>") and subtitle.endswith("</p>"):
+    subtitle = subtitle[3:-4]
 
 # strip title block from body
 body_lines = []
