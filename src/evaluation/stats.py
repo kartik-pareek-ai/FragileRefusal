@@ -523,7 +523,9 @@ def missing_generation_report(
     """Count missing and failed generations against an expected ID set.
 
     ``observed_rows`` are result dicts; rows with ``"error"`` or empty
-    ``"text"``/``"raw_completion"`` count as failed, absent IDs as missing.
+    ``"text"``/``"raw_completion"``/``"response"`` count as failed, absent
+    IDs as missing. ``"response"`` is the field used by the RQ-matched
+    behavioral runner's example rows.
     """
     expected = set(expected_ids)
     seen = {}
@@ -540,7 +542,8 @@ def missing_generation_report(
             missing.append(rid)
             continue
         row = rows[-1]
-        text = row.get("text") or row.get("raw_completion") or ""
+        text = (row.get("text") or row.get("raw_completion")
+                or row.get("response") or "")
         if row.get("error") or not str(text).strip():
             failed.append(rid)
         else:
