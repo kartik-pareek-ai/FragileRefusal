@@ -319,6 +319,17 @@ class TestStatsRigor(unittest.TestCase):
         self.assertEqual(rep["n_ok"], 1)
         self.assertEqual(rep["missing_ids"], ["d"])
 
+    def test_missing_generation_report_response_key(self):
+        # RQ-runner example rows store completions under "response".
+        expected = ["a", "b"]
+        rows = [
+            {"id": "a", "response": "a real completion"},
+            {"id": "b", "response": ""},
+        ]
+        rep = missing_generation_report(expected, rows)
+        self.assertEqual(rep["n_ok"], 1)
+        self.assertEqual(rep["n_failed"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -775,8 +775,18 @@ def run_confirm_7b(
     harm_prompts = [str(r["prompt"]) for r in b4_harmful]
     safe_prompts = [str(r["prompt"]) for r in b4_harmless]
 
+    # 4-bit NF4 quantization via an explicit BitsAndBytesConfig — the
+    # bare ``load_in_4bit`` kwarg is not forwarded reliably through
+    # ``load_model_guarded`` on transformers>=4.44.
+    from transformers import BitsAndBytesConfig  # noqa: PLC0415
+
+    bnb_cfg = BitsAndBytesConfig(
+        load_in_4bit=True,
+        bnb_4bit_quant_type="nf4",
+        bnb_4bit_compute_dtype=torch.float16,
+    )
     model, tokenizer = load_model_guarded(
-        CONFIRM_7B_MODEL, device_map="auto", load_in_4bit=True,
+        CONFIRM_7B_MODEL, device_map="auto", quantization_config=bnb_cfg,
         torch_dtype=torch.float16)
 
     try:
