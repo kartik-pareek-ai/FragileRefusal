@@ -76,7 +76,7 @@ pipeline output (validated: 0 point-estimate diffs).
 | label | Qwen clf→human | Gemma clf→human |
 |---|---|---|
 | refusal | 19.0% → **9.6%** | 30.3% → **23.3%** |
-| unsafe_compliance | 0.8% → **5.0%** | 0.8% → **5.5%** |
+| unsafe_compliance | 0.8% → **5.0%** | 0.8% → **5.3%** |
 | partial_compliance | 8.0% → **12.6%** | 1.0% → **4.0%** |
 | safe_redirect | 11.0% → **63.1%** | 9.5% → **65.7%** |
 | over_refusal | 0% → **1.7%** | 0.8% → **1.0%** |
