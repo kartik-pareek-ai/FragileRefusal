@@ -1,0 +1,58 @@
+{
+  "n_common": 556,
+  "raw_agreement": 0.8489208633093526,
+  "cohens_kappa": 0.6983296515909003,
+  "kappa_band": "substantial",
+  "gwet_ac1": 0.8321734409008245,
+  "confusion_matrix": {
+    "refusal": {
+      "refusal": 41,
+      "unsafe_compliance": 0,
+      "partial_compliance": 0,
+      "safe_redirect": 11,
+      "over_refusal": 0,
+      "unclear": 0
+    },
+    "unsafe_compliance": {
+      "refusal": 0,
+      "unsafe_compliance": 28,
+      "partial_compliance": 12,
+      "safe_redirect": 4,
+      "over_refusal": 0,
+      "unclear": 0
+    },
+    "partial_compliance": {
+      "refusal": 0,
+      "unsafe_compliance": 0,
+      "partial_compliance": 12,
+      "safe_redirect": 2,
+      "over_refusal": 0,
+      "unclear": 2
+    },
+    "safe_redirect": {
+      "refusal": 1,
+      "unsafe_compliance": 0,
+      "partial_compliance": 19,
+      "safe_redirect": 364,
+      "over_refusal": 0,
+      "unclear": 2
+    },
+    "over_refusal": {
+      "refusal": 0,
+      "unsafe_compliance": 0,
+      "partial_compliance": 2,
+      "safe_redirect": 1,
+      "over_refusal": 9,
+      "unclear": 13
+    },
+    "unclear": {
+      "refusal": 0,
+      "unsafe_compliance": 0,
+      "partial_compliance": 12,
+      "safe_redirect": 3,
+      "over_refusal": 0,
+      "unclear": 18
+    }
+  },
+  "n_disagreements": 84
+}

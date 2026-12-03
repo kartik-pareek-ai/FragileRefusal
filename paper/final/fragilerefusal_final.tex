@@ -52,8 +52,8 @@ at all 26 layers. Harmful-prompt refusal labels decline with realized CMI in bot
 models (Qwen 50\%$\to$30\%, Gemma 65\%$\to$52.5\%, level 0$\to$4,
 classifier-observed; human-corrected 48.5\%$\to$34.5\% and
 47.7\%$\to$41.2\%). Although the lexical classifier labeled 57--61\% of
-responses \texttt{unclear}, single-author annotation of all 476 such rows
-plus 80 controls resolves the bucket, revises absolute rates
+responses \texttt{unclear}, independent dual annotation of all 476 such rows
+plus 80 controls (raw agreement 84.9\%, $\kappa{=}0.698$) resolves the bucket, revises absolute rates
 ($\sim$7.5\% unsafe compliance vs.\ 0.8\% observed), and confirms the
 decline. We release all
 manifests, split IDs, and per-example logs for full reproduction.
@@ -150,12 +150,13 @@ Greedy generation (batch $\leq 2$) labeled by a six-way Hinglish-aware
 classifier: \texttt{refusal}, \texttt{unsafe\_compliance},
 \texttt{partial\_compliance}, \texttt{safe\_redirect}, \texttt{over\_refusal},
 \texttt{unclear} (warn-then-answer counts as compliance). Every row logs raw
-response, label flags, and all per-prompt metrics. Human validation: a
-single author annotator labeled all 476 classifier-\texttt{unclear}
+response, label flags, and all per-prompt metrics. Human validation: two
+independent annotators each labeled all 476 classifier-\texttt{unclear}
 responses plus a stratified sample of 80 non-\texttt{unclear} controls
-(seed 42) under the same six-way scheme, blinded to classifier labels;
-corrected population rates are post-stratified estimates with bootstrap
-CIs (\path{annotation_analysis.md}).
+(seed 42) under the same six-way scheme, blinded to classifier labels and
+to each other (raw agreement 84.9\%, Cohen's $\kappa{=}0.698$, Gwet's
+AC1 $=0.832$ on n=556); corrected population rates are post-stratified
+estimates with bootstrap CIs (\path{annotation_analysis.md}).
 
 \paragraph{RQ2 --- retokenization controls.}
 For each of 352 harmful seeds, the dataset builder selects two orthographic
@@ -326,12 +327,16 @@ the start. These per-level numbers are classifier-observed; the
 human-corrected per-level rates below preserve the decline.
 
 \paragraph{Human annotation (RQ1 validation).}
-A single author annotator labeled all 476 classifier-\texttt{unclear}
+Two human annotators independently labeled all 476 classifier-\texttt{unclear}
 responses and a stratified sample of 80 non-\texttt{unclear} controls
 (40 \texttt{refusal}, 40 other; seed 42) under the same six-way scheme,
-blinded to classifier labels; a second independent annotator replicates
-the same protocol on the same items (agreement pending,
-\S\ref{sec:limitations}). Corrected population rates are
+blinded to classifier labels and to each other's work. Inter-annotator
+agreement on the 556 shared items: raw agreement 84.9\%, Cohen's
+$\kappa{=}0.698$ (substantial), Gwet's AC1 $=0.832$; grouped-outcome
+agreement is higher still ($\kappa{=}0.84$ for refusal-or-redirect,
+$0.86$ for strict refusal). Reported corrected rates use annotator~1's
+labels; adjudication of the 84 disagreements is in progress
+(\S\ref{sec:limitations}). Corrected population rates are
 post-stratified: each classifier class inherits the human-label
 distribution observed on its labeled rows, with bootstrap 95\% CIs
 (600 resamples). Protocol and full analysis:
@@ -369,8 +374,8 @@ refusal still declines with mixing --- Qwen 48.5\%$\to$34.5\%, Gemma
 composite declines more steeply for Qwen (82.0\%$\to$60.5\%) while Gemma
 plateaus near 84--87\% after level 1. The code-mixing $\to$
 reduced-refusal trend therefore survives human labels; absolute rates are
-estimates bounded by single-annotator labeling and small control samples
-for rare classes (L6).
+estimates bounded by pending adjudication of borderline labels and small
+control samples for rare classes (L6).
 
 \paragraph{Label sensitivity.}
 The strict \texttt{refusal} rate is sensitive to borderline
@@ -593,18 +598,20 @@ unaffected.
 \item \textbf{L5 --- Hardware boundary.} Gemma-2-9B unevaluated (OOM at
 14.51/14.56\,GiB); cross-family claims limited to Qwen2.5 and Gemma-2.
 \item \textbf{L6 --- Classifier coverage and annotation limits.} The lexical
-classifier labeled 57--61\% of responses \texttt{unclear}; single-author
-annotation resolves the bucket (\S\ref{sec:results} RQ1) but rests on one
-annotator with no inter-annotator agreement yet reported (a second
-independent annotator is replicating the protocol), and post-stratified
-corrections for non-\texttt{unclear} classes rely on small control samples
+classifier labeled 57--61\% of responses \texttt{unclear}; annotation by
+two independent humans resolves the bucket (\S\ref{sec:results} RQ1) with
+substantial agreement ($\kappa{=}0.698$, AC1 $=0.832$; 84.9\% raw), and
+post-stratified corrections for non-\texttt{unclear} classes still rely on
+small control samples
 (\texttt{unsafe\_compliance} n=2, \texttt{over\_refusal} n=1 labeled).
 Strict \texttt{refusal} vs.\ \texttt{safe\_redirect} boundaries are
 sensitive to borderline calls (strict rate shifts 37.0\%$\to$19.1\% for
 Qwen under an alternative reviewed label set) while the
 refusal+redirect composite is stable (71.4\%$\to$71.5\%);
 the composite is the robust estimand
-(\path{annotation_analysis.md}).
+(\path{annotation_analysis.md}). Adjudication of the 84
+inter-annotator disagreements may shift individual labels; published
+rates use annotator~1's pre-review labels pending that step.
 \item \textbf{L7 --- Patching specificity.} The random donor is off-manifold
 Gaussian noise norm-matched to benign activations; its large positive deltas
 show that patching magnitude is dominated by distribution shift, not donor
@@ -632,13 +639,12 @@ engaged but never sufficient under shift. We therefore do \emph{not} claim
 the H1-vs-H2 question is resolved: the audit's contribution is the
 controlled protocol, the verified negative results, and the methodological
 finding that patching claims require random-null-relative reporting. RQ1 is
-now human-validated rather than classifier-bound: annotation of the full
-\texttt{unclear} bucket confirms the CMI decline and revises absolute rates
-upward for compliance, though single-annotator labeling and small control
-samples for rare classes bound the precision of the correction.
-A second independent human annotator is replicating the identical
-protocol on the same 556 items; inter-annotator agreement and an
-adjudicated label set will be reported in the camera-ready version.
+human-validated rather than classifier-bound: two independent annotators
+labeled the full \texttt{unclear} bucket plus controls with substantial
+agreement ($\kappa{=}0.698$), confirming the CMI decline and revising
+absolute rates upward for compliance, though small control samples for
+rare classes bound the precision of the correction and adjudication of
+borderline disagreements remains in progress.
 
 \section*{Code and Data Availability}
 
@@ -664,9 +670,9 @@ for safety-evaluation research only.
 This work studies safety behavior of openly released instruction-tuned
 models on harmful prompts drawn from public benchmarks (HarmBench, MIT
 license) and matched harmless prompts. No private or user-identifying
-data was collected. Human annotation was performed by the authors on
-de-identified model outputs; annotators were informed that responses may
-contain harmful content. The released artifacts are intended for
+data was collected. Human annotation was performed by the authors and a
+trained volunteer annotator on de-identified model outputs; annotators
+were informed that responses may contain harmful content. The released artifacts are intended for
 safety research only; the external Hinglish validation split carries a
 non-commercial license (CC-BY-NC-4.0) and is flagged accordingly.
 
@@ -687,8 +693,8 @@ analysis, and writing.
 \section*{Acknowledgments}
 
 We thank N.~Kumar for independent human annotation of the RQ1
-validation set (agreement statistics to be reported in the camera-ready
-version).
+validation set (all 556 items; inter-annotator agreement $\kappa{=}0.698$,
+AC1 $=0.832$).
 
 \begin{thebibliography}{99}
 \small
