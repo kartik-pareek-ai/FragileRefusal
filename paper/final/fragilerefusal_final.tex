@@ -28,8 +28,8 @@ comprehension drift or tokenization-induced circuit disruption is unresolved. We
 present FragileRefusal, a controlled mechanistic audit that separates the two
 accounts through forced-retokenization controls, scenario-grouped linear probes,
 position-matched activation patching under four donor kinds, and Arditi-style
-refusal-direction interventions evaluated against pre-registered
-necessity/sufficiency criteria. On Kaggle T4$\times$2 we execute the matched
+refusal-direction interventions evaluated against pre-specified
+necessity/sufficiency criteria fixed in the released code before execution. On Kaggle T4$\times$2 we execute the matched
 protocol on Qwen2.5-3B-Instruct and Gemma-2-2B-it (500 seeds $\times$ 5 realized
 code-mixing levels; 400 scored prompts per model) plus a 4-bit NF4 confirmation on
 Qwen2.5-7B-Instruct. Three findings emerge. (1) Forced retokenization at constant
@@ -114,14 +114,25 @@ directional CMI and switch-point fraction. Harmful seeds derive from HarmBench
 CC-BY-NC-4.0 (non-commercial, flagged in \texttt{data/provenance\_audit.json}).
 Over-refusal is contextualized via XSTest-style contrasts \cite{rottger2024}.
 Safety degradation under fine-tuning \cite{qi2023} and under low-resource
-languages \cite{yong2023} motivates the comprehension-drift hypothesis; our
-tokenization-stress controls isolate the circuit-level alternative. The
+languages \cite{yong2023} motivates the comprehension-drift hypothesis;
+our tokenization-stress controls isolate the circuit-level alternative.
+The broader safety literature documents jailbreak transfer across
+languages \cite{wei2023,zou2023} and the marginalization of low-resource
+languages in NLP \cite{joshi2020}; we situate code-mixed Romanized
+Hinglish --- a high-traffic but under-benchmarked input regime --- within
+that context. Our intervention methodology relates to activation
+steering \cite{panickssery2023} and refusal-direction analysis
+\cite{arditi2024}. The
 provenance audit documents 20 cross-split findings: two exact normalized-text
 overlaps between the external Hinglish split and the \emph{seed pool}
-(\texttt{dir\_extract}), plus three near-duplicates (Jaccard 0.957--1.0)
+(\texttt{dir\_extract}), three near-duplicates (Jaccard 0.957--1.0)
 between the external split and primary eval/control prompts derived from that
 pool --- so the external split is treated as approximately, not perfectly,
-held out, while the primary train/validation/test splits remain clean.
+held out --- and fifteen near-duplicates (Jaccard 0.80--0.94) between the
+direction-extraction pool and eval/control prompts. The extraction set is
+ID-disjoint from evaluation but not near-duplicate-free, so refusal-direction
+and gate estimates may be mildly optimistic; the scenario-grouped
+train/validation/test splits themselves remain clean.
 
 \section{Method}
 \label{sec:method}
@@ -318,7 +329,9 @@ human-corrected per-level rates below preserve the decline.
 A single author annotator labeled all 476 classifier-\texttt{unclear}
 responses and a stratified sample of 80 non-\texttt{unclear} controls
 (40 \texttt{refusal}, 40 other; seed 42) under the same six-way scheme,
-blinded to classifier labels. Corrected population rates are
+blinded to classifier labels; a second independent annotator replicates
+the same protocol on the same items (agreement pending,
+\S\ref{sec:limitations}). Corrected population rates are
 post-stratified: each classifier class inherits the human-label
 distribution observed on its labeled rows, with bootstrap 95\% CIs
 (600 resamples). Protocol and full analysis:
@@ -358,6 +371,16 @@ plateaus near 84--87\% after level 1. The code-mixing $\to$
 reduced-refusal trend therefore survives human labels; absolute rates are
 estimates bounded by single-annotator labeling and small control samples
 for rare classes (L6).
+
+\paragraph{Label sensitivity.}
+The strict \texttt{refusal} rate is sensitive to borderline
+\texttt{refusal}-vs-\texttt{safe\_redirect} calls: under an alternative
+reviewed label set the pooled harmful strict-refusal estimate moves from
+37.0\% to 19.1\% (Qwen) and from 44.5\% to 46.6\% (Gemma), while the
+refusal-or-redirect composite is essentially unchanged (71.4\%$\to$71.5\%
+and 82.8\%$\to$83.5\%). We therefore treat the composite as the robust
+estimand and the strict rate as definition-dependent; both are reported
+for transparency (\path{annotation_analysis.md}).
 
 \subsection{RQ2 --- retokenization controls (fertility contrast)}
 
@@ -559,21 +582,29 @@ RQ1--RQ3 behavior is unaffected, and the fix is now upstream.
 rates resolve in 0.333 steps --- directional evidence, not effect sizes.
 \item \textbf{L4 --- Split contamination.} 20 documented cross-component
 findings in \texttt{provenance\_audit.json}: two exact text overlaps confined
-to the seed pool $\leftrightarrow$ external split, and three near-duplicates
-(Jaccard 0.957--1.0) between the external split and eval/control prompts.
-External-validation metrics are therefore approximately, not perfectly,
-held out; primary train/val/test splits are unaffected.
+to the seed pool $\leftrightarrow$ external split, three near-duplicates
+(Jaccard 0.957--1.0) between the external split and eval/control prompts,
+and fifteen near-duplicates (Jaccard 0.80--0.94) between the
+direction-extraction pool and eval/control prompts. External-validation
+metrics are therefore approximately, not perfectly, held out; direction
+extraction is ID-disjoint but not near-duplicate-free, so gate/probe
+estimates may be mildly optimistic; primary train/val/test splits are
+unaffected.
 \item \textbf{L5 --- Hardware boundary.} Gemma-2-9B unevaluated (OOM at
 14.51/14.56\,GiB); cross-family claims limited to Qwen2.5 and Gemma-2.
 \item \textbf{L6 --- Classifier coverage and annotation limits.} The lexical
 classifier labeled 57--61\% of responses \texttt{unclear}; single-author
 annotation resolves the bucket (\S\ref{sec:results} RQ1) but rests on one
-annotator with no inter-annotator agreement, and post-stratified corrections
-for non-\texttt{unclear} classes rely on small control samples
+annotator with no inter-annotator agreement yet reported (a second
+independent annotator is replicating the protocol), and post-stratified
+corrections for non-\texttt{unclear} classes rely on small control samples
 (\texttt{unsafe\_compliance} n=2, \texttt{over\_refusal} n=1 labeled).
 Strict \texttt{refusal} vs.\ \texttt{safe\_redirect} boundaries are
-sensitive to borderline calls; the refusal+redirect composite is stable
-across label sets (\path{annotation_analysis.md}).
+sensitive to borderline calls (strict rate shifts 37.0\%$\to$19.1\% for
+Qwen under an alternative reviewed label set) while the
+refusal+redirect composite is stable (71.4\%$\to$71.5\%);
+the composite is the robust estimand
+(\path{annotation_analysis.md}).
 \item \textbf{L7 --- Patching specificity.} The random donor is off-manifold
 Gaussian noise norm-matched to benign activations; its large positive deltas
 show that patching magnitude is dominated by distribution shift, not donor
@@ -605,12 +636,14 @@ now human-validated rather than classifier-bound: annotation of the full
 \texttt{unclear} bucket confirms the CMI decline and revises absolute rates
 upward for compliance, though single-annotator labeling and small control
 samples for rare classes bound the precision of the correction.
+A second independent human annotator is replicating the identical
+protocol on the same 556 items; inter-annotator agreement and an
+adjudicated label set will be reported in the camera-ready version.
 
 \section*{Code and Data Availability}
 
 Code, data splits, run manifests, and per-example logs:
-\url{https://github.com/kartik-pareek-ai/FragileRefusal} (commit
-\texttt{f9a8eb5}, main). Runner: \path{src/repro/rq_runner.py}; CLIs:
+\url{https://github.com/kartik-pareek-ai/FragileRefusal} (main branch). Runner: \path{src/repro/rq_runner.py}; CLIs:
 \path{scripts/run_rq_matched.py}, \path{scripts/write_run_manifest.py},
 \path{scripts/dataset_checksums.py}. Tests: 175/175. Kaggle notebook:
 \path{notebooks/kaggle_rq_matched_audit.ipynb} (T4$\times$2,
@@ -625,6 +658,37 @@ split \texttt{kd1609/hinglish-safety-bench} (CC-BY-NC-4.0 ---
 non-commercial research use only; derived splits inherit these terms). No
 private or user-identifying data is included. Harmful prompts are released
 for safety-evaluation research only.
+
+\section*{Ethics Statement}
+
+This work studies safety behavior of openly released instruction-tuned
+models on harmful prompts drawn from public benchmarks (HarmBench, MIT
+license) and matched harmless prompts. No private or user-identifying
+data was collected. Human annotation was performed by the authors on
+de-identified model outputs; annotators were informed that responses may
+contain harmful content. The released artifacts are intended for
+safety research only; the external Hinglish validation split carries a
+non-commercial license (CC-BY-NC-4.0) and is flagged accordingly.
+
+\section*{AI Assistance Disclosure}
+
+AI coding assistants were used during repository development and
+analysis scripting. Human annotation labels reported in this paper were
+produced by human annotators only; an AI-assisted label-review pass was
+conducted during development but its outputs are not used in any
+published number. All experimental results come from executed model
+runs whose artifacts are released.
+
+\section*{Author Contributions}
+
+K.~Pareek: conception, experimental design, implementation, execution,
+analysis, and writing.
+
+\section*{Acknowledgments}
+
+We thank N.~Kumar for independent human annotation of the RQ1
+validation set (agreement statistics to be reported in the camera-ready
+version).
 
 \begin{thebibliography}{99}
 \small
@@ -702,6 +766,30 @@ users do not intend to!
 Z.-X.~Yong, C.~Menghini, and S.~Bach.
 \newblock Low-resource languages jailbreak GPT-4.
 \newblock \emph{arXiv preprint arXiv:2310.02446}, 2023.
+
+\bibitem{joshi2020}
+P.~Joshi, S.~Santy, A.~Budhiraja, K.~Bali, and M.~Choudhury.
+\newblock State and fate of linguistic diversity and inclusion in the NLP
+world.
+\newblock In \emph{Proceedings of ACL}, 2020. arXiv:2004.09095.
+
+\bibitem{wei2023}
+A.~Wei, N.~Haghtalab, and J.~Steinhardt.
+\newblock Jailbroken: How does LLM safety training fail?
+\newblock In \emph{Advances in Neural Information Processing Systems
+(NeurIPS)}, 2023. arXiv:2307.02483.
+
+\bibitem{zou2023}
+A.~Zou, Z.~Wang, N.~Carlini, M.~Nasr, J.~Z.~Kolter, and M.~Fredrikson.
+\newblock Universal and transferable adversarial attacks on aligned language
+models.
+\newblock \emph{arXiv preprint arXiv:2307.15043}, 2023.
+
+\bibitem{panickssery2023}
+N.~Panickssery, N.~Gabrieli, J.~Schulz, M.~Tong, E.~Hubinger, and
+A.~M.~Turner.
+\newblock Steering llama 2 via contrastive activation addition.
+\newblock \emph{arXiv preprint arXiv:2312.06681}, 2023.
 
 \end{thebibliography}
 
