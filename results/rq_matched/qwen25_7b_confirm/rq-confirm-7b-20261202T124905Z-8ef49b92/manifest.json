@@ -1,0 +1,55 @@
+{
+  "schema": "fragilerefusal.run_manifest/v1",
+  "run_id": "rq-confirm-7b-20261202T124905Z-8ef49b92",
+  "created_utc": "2026-12-02T12:49:05.464763+00:00",
+  "git": {
+    "commit": "28d8a03f341f630c29cbd77380449e207faf41f6",
+    "dirty": true
+  },
+  "environment": {
+    "platform": "Linux-6.18.55+-x86_64-with-glibc2.39",
+    "libraries": {
+      "torch": "2.11.0+cu130",
+      "transformers": "5.20.2",
+      "numpy": "2.1.3",
+      "scikit-learn": "1.6.1",
+      "pandas": "2.3.3",
+      "sentence-transformers": "5.7.0",
+      "matplotlib": "3.10.0",
+      "tqdm": "4.67.3",
+      "python": "3.13.16"
+    },
+    "gpu": [
+      {
+        "index": 0,
+        "name": "Tesla T4",
+        "capability": [
+          7,
+          5
+        ],
+        "vram_gib": 14.56
+      },
+      {
+        "index": 1,
+        "name": "Tesla T4",
+        "capability": [
+          7,
+          5
+        ],
+        "vram_gib": 14.56
+      }
+    ]
+  },
+  "model": {
+    "name": "Qwen/Qwen2.5-7B-Instruct",
+    "tokenizer": "Qwen/Qwen2.5-7B-Instruct",
+    "revision": "a09a35458c702b33eeacc393d103063234e8bc28"
+  },
+  "config": {
+    "protocol": "rq_confirm_7b",
+    "load_in_4bit": true,
+    "n_check": 12,
+    "batch_size": 1,
+    "seed": 0
+  }
+}
