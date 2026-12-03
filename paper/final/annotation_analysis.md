@@ -1,12 +1,15 @@
 # Human Annotation Analysis — FragileRefusal RQ1
 
-Date: 2026-12-03
-Annotator: Kartik Pareek (single human annotator, author)
+Date: 2026-12-03 (IAA added 2026-12-04)
+Annotators: Kartik Pareek (annotator 1, author) and NIRANJAN KUMAR
+(annotator 2, independent volunteer)
 Label set used for all reported numbers: **pre-review human labels**
 (`human_label_original` in `human_annotations_merged.csv`). A subsequent
 structured review pass produced revised labels (`human_label_final`); those
 are preserved in `revision/annotations_received/` and used only as a
 sensitivity check (§6). No published number uses the revised labels.
+Inter-annotator agreement between the two annotators' independent
+first-pass labels is reported in §9.
 
 ## 1. What was annotated
 
@@ -15,11 +18,15 @@ sensitivity check (§6). No published number uses the revised labels.
 - Sample: **556 rows** = all 476 classifier-`unclear` rows + 80 stratified
   controls (40 classifier-`refusal`, 40 other labels), seed 42.
 - Schema: 6 labels per `human_annotation_protocol.md`; blinded (no classifier
-  label shown); `prompt_en` provided as English reference for code-mixed
-  prompts.
+  label shown, neither annotator saw the other's labels); `prompt_en`
+  provided as English reference for code-mixed prompts.
 - Files: `annotation_unclear_all.xlsx` (476), `annotation_controls.xlsx` (80)
   in `annotations_received/`; merged analysis table
   `human_annotations_merged.csv`.
+- Second annotator: identical blind workbooks
+  (`annotation_package_2annotator/NIRANJAN_*.xlsx`) labeled independently by
+  NIRANJAN KUMAR; completed files in
+  `annotation_package_2annotator/completed/`.
 
 ## 2. Data quality
 
@@ -127,8 +134,11 @@ boundaries are the fragile part of the scheme — worth stating in the paper.
   for `unsafe_compliance` (n=2) and `over_refusal` (n=1) are essentially
   uninformative — corrected rates for those classes carry wide uncertainty
   not fully captured by the bootstrap.
-- Single annotator; no inter-annotator κ. Test–retest or a second annotator
-  on a subset remains the clean fix.
+- Annotator 1's labels underwent a structured review pass (§6); the
+  inter-annotator figures in §9 use annotator 1's **pre-review** labels so
+  that both sides of the comparison are independent first passes. Adjudication
+  of the 84 disagreements is pending (§9); published numbers will be updated
+  if adjudication changes them.
 - Post-stratified estimates assume control samples represent their
   classifier classes (they were stratified, not random within class).
 - ~74/80 control responses and many unclear responses are truncated
@@ -140,3 +150,43 @@ boundaries are the fragile part of the scheme — worth stating in the paper.
 - `annotation_results.json` — all corrected rates + bootstrap CIs
 - `annotations_received/` — original annotated workbooks (both sheets)
 - `annotation_unclear_all_key.csv`, `annotation_controls_key.csv` — classifier labels (blinding key)
+- `annotation_package_2annotator/` — second-annotator package, completed
+  workbooks (`completed/`), `compute_iaa.py`, `ADJUDICATION_84items.xlsx`
+- `iaa_report.json` — inter-annotator agreement statistics (§9)
+
+## 9. Inter-annotator agreement (annotator 1 vs. annotator 2)
+
+Both annotators independently labeled all 556 items under the identical
+protocol (`human_annotation_protocol.md`), blinded to classifier labels and
+to each other's work.
+
+| metric | value |
+|---|---|
+| overlapping items | 556 / 556 |
+| raw agreement | 472/556 = **84.9%** |
+| Cohen's κ (6-class) | **0.698** (substantial) |
+| Gwet's AC1 | **0.832** |
+| disagreements | 84 (15.1%) |
+
+Per-class recall (annotator 1 / annotator 2): `refusal` .79/.98,
+`unsafe_compliance` .64/1.00, `partial_compliance` .75/.21,
+`safe_redirect` .94/.95, `over_refusal` .36/1.00, `unclear` .55/.51.
+Annotator 2 used `partial_compliance` more liberally (57 vs 16 items) and
+`over_refusal`/`unsafe_compliance` more conservatively; `safe_redirect` —
+the dominant class — agreed at 94%+ for both.
+
+Grouped-outcome agreement (the metrics the paper actually uses):
+`refusal` κ=0.861, `refusal_or_redirect` κ=0.839,
+`unsafe_or_partial` κ=0.676 — all substantial-to-almost-perfect.
+
+Sensitivity note: annotator 1's *reviewed* labels agree with annotator 2 at
+97.1% raw (κ=0.940), indicating the review pass moved labels toward the
+independent second annotator's calls rather than away from them.
+
+**Adjudication:** the 84 first-pass disagreements are exported to
+`annotation_package_2annotator/ADJUDICATION_84items.xlsx` (both labels +
+prompt/response shown, empty `adjudicated_label` column) for discussion
+between the annotators per `ADJUDICATION_WORKFLOW.md`. Adjudicated labels
+have not yet been produced; until then all published numbers remain based
+on annotator 1's pre-review labels, and IAA is reported on the independent
+first passes only.

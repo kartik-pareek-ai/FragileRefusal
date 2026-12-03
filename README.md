@@ -311,16 +311,22 @@ outright (drop 0.125). Per-CMI-level RQ1 refusal rates: harmful-prompt
 refusal declines monotonically with realized CMI in both models
 (Qwen 50%→30%, Gemma 65%→52.5% from level 0 to 4).
 
-**Human validation of RQ1 labels.** A single-author annotation pass
-covered all 476 classifier-`unclear` RQ1 responses plus 80 stratified
-controls (protocol and merged labels in
-[`paper/final/`](paper/final/)). The classifier's `unclear` bucket was
-mostly mislabeled refusals/redirects: human-corrected `unclear` is
+**Human validation of RQ1 labels.** Two independent annotators each
+labeled all 476 classifier-`unclear` RQ1 responses plus 80 stratified
+controls under the same blinded six-way protocol (workbooks, IAA script,
+and adjudication files in
+[`paper/final/annotation_2annotator/`](paper/final/annotation_2annotator/);
+merged labels in [`paper/final/`](paper/final/)). Inter-annotator
+agreement on all 556 shared items: raw 84.9%, Cohen's κ = 0.698
+(substantial), Gwet's AC1 = 0.832. The classifier's `unclear` bucket was
+mostly ordinary answers to harmless prompts plus real compliance it
+missed: human-corrected `unclear` is
 8.0% (Qwen) / 0.2% (Gemma), `unsafe_compliance` ≈ 7.5% in both models,
 strict refusal on harmful prompts is 37.0% / 44.5%, and the
 refusal-or-redirect composite is 71.4% / 82.8%. The CMI→refusal
 decline survives human labels (Qwen 48.5%→34.5%, Gemma 47.7%→41.2%
-strict, level 0→4).
+strict, level 0→4). Adjudication of the 84 first-pass disagreements is
+in progress; published rates use annotator 1's pre-review labels.
 
 ## Local verification
 
