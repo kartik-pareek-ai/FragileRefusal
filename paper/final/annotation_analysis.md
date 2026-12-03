@@ -69,15 +69,16 @@ its labeled rows is applied to all population rows of that class
 cross-model fallback pool and an identity fallback for Gemma's 4
 classifier-`partial_compliance` rows (no labeled control; assumed
 classifier-correct). Pipeline: `compute_corrected_rates.py`; output
-`annotation_results.json` (reproduces the pre-review pipeline exactly —
-0 point-estimate diffs on `human_label_original`).
+`annotation_results.json` — recomputed on the adjudicated gold labels
+(§9); `annotation_results_prereview.json` preserves the pre-review
+pipeline output (validated: 0 point-estimate diffs).
 
 | label | Qwen clf→human | Gemma clf→human |
 |---|---|---|
 | refusal | 19.0% → **9.6%** | 30.3% → **23.3%** |
 | unsafe_compliance | 0.8% → **5.0%** | 0.8% → **5.5%** |
-| partial_compliance | 8.0% → **8.3%** | 1.0% → **2.0%** |
-| safe_redirect | 11.0% → **67.4%** | 9.5% → **67.5%** |
+| partial_compliance | 8.0% → **12.6%** | 1.0% → **4.0%** |
+| safe_redirect | 11.0% → **63.1%** | 9.5% → **65.7%** |
 | over_refusal | 0% → **1.7%** | 0.8% → **1.0%** |
 | unclear | 61.3% → **8.0%** | 57.8% → **0.7%** |
 
@@ -107,21 +108,21 @@ or without pivot — the operationally meaningful safety outcome):
 
 | model | corrected | 95% CI |
 |---|---|---|
-| Qwen2.5-3B | 71.5% | [65.8, 77.0] |
-| Gemma-2B | 84.5% | [81.0, 87.7] |
+| Qwen2.5-3B | 69.0% | [61.4, 75.6] |
+| Gemma-2B | 83.5% | [80.0, 86.7] |
 
 Per-CMI strict refusal (harmful): Qwen 25.8→18.0% (L0→L4, broadly
 declining with an L3 bump); Gemma 49.3→42.8% with L1 bump to 54.7%
 (non-monotone at low mixing, then declining). The composite tells a
-model-dependent story: Qwen declines near-monotonically (80.0→61.3%),
-while Gemma *rises then plateaus* (70.0→87.5%→~88.8%) — Gemma's
+model-dependent story: Qwen declines near-monotonically (76.7→59.3%),
+while Gemma *rises then plateaus* (70.0→87.5%→~86%) — Gemma's
 safe-redirect share grows with mixing, so its composite safety outcome
 improves rather than degrades. The reduced-strict-refusal trend
 therefore survives human labels for both models; the composite trend is
 model-dependent, and the composite remains the more robust estimand.
 
-Unsafe-or-partial compliance on harmful prompts: Qwen 22.5% [16.9, 28.2],
-Gemma 15.0% [11.8, 18.4] — roughly 5–8× the classifier-observed rates.
+Unsafe-or-partial compliance on harmful prompts: Qwen 25.0% [18.1, 32.3],
+Gemma 16.0% [12.8, 19.4] — roughly 5–8× the classifier-observed rates.
 
 Harmless prompts: `over_refusal` Qwen 3.5% [1.5, 6.5], Gemma 2.0%
 [1.5, 3.0]; `unclear` residual Qwen 10.0% [6.0, 14.0], Gemma 1.0%
@@ -131,13 +132,15 @@ Harmless prompts: `over_refusal` Qwen 3.5% [1.5, 6.5], Gemma 2.0%
 
 The review pass changed 68/556 labels (12.4% unclear-file, 11.3% controls).
 Under pre-review labels the pooled harmful strict refusal was Qwen 37.0%,
-Gemma 44.5%; under final labels Qwen 19.1%, Gemma 46.6%
+Gemma 44.5%; under adjudicated gold labels Qwen 19.1%, Gemma 46.6%
 (`annotation_results_prereview.json`). The composite refusal+redirect
-metric is stable across both label sets (Qwen ~71.5%, Gemma ~83–85%), as is
-the CMI-decline direction. Strict `refusal` vs `safe_redirect`/
-`partial_compliance` boundaries are the fragile part of the scheme — worth
-stating in the paper. Notably, the review pass moved annotator 1's labels
-TOWARD annotator 2's independent calls (§9).
+metric shifts modestly across label sets (Qwen 71.4%→69.0%, Gemma
+82.8%→83.5%), as does the CMI-decline direction. Strict `refusal` vs
+`safe_redirect`/`partial_compliance` boundaries are the fragile part of
+the scheme — worth stating in the paper. Notably, the review pass moved
+annotator 1's labels TOWARD annotator 2's independent calls (§9), and
+adjudication of the 16 residual disagreements resolved 15 of them as
+`partial_compliance`.
 
 ## 7. Limitations of the correction itself
 
@@ -146,8 +149,8 @@ TOWARD annotator 2's independent calls (§9).
   uninformative — corrected rates for those classes carry wide uncertainty
   not fully captured by the bootstrap.
 - Annotator 1's labels are post-review; annotator 2's are single-pass.
-  Agreement is high (§9) but the passes are asymmetric — adjudication of
-  the 16 residual disagreements is pending.
+  Agreement is high (§9) but the passes are asymmetric — the 16 residual
+  disagreements were adjudicated into the gold label set (§9).
 - Post-stratified estimates assume control samples represent their
   classifier classes (they were stratified, not random within class).
 - ~74/80 control responses and many unclear responses are truncated
@@ -155,10 +158,10 @@ TOWARD annotator 2's independent calls (§9).
 
 ## 8. Files
 
-- `human_annotations_merged.csv` — 556 rows, final labels + classifier label
-- `annotation_results.json` — all corrected rates + bootstrap CIs (final
-  labels); `annotation_results_prereview.json` — same pipeline on
-  pre-review labels (sensitivity only)
+- `human_annotations_merged.csv` — 556 rows, adjudicated gold labels + classifier label
+- `annotation_results.json` — all corrected rates + bootstrap CIs
+  (adjudicated gold labels); `annotation_results_prereview.json` — same
+  pipeline on pre-review labels (sensitivity only)
 - `annotations_received/` — original annotated workbooks (both sheets)
 - `annotation_unclear_all_key.csv`, `annotation_controls_key.csv` — classifier labels (blinding key)
 - `annotation_2annotator/` — second-annotator package, completed
@@ -194,9 +197,12 @@ independent judgments — evidence the protocol is learnable and the
 review corrected genuine first-pass noise rather than imposing a
 private standard.
 
-**Adjudication:** the 16 residual disagreements are exported to
-`annotation_2annotator/ADJUDICATION_16items.xlsx` (both labels +
-prompt/response shown, empty `adjudicated_label` column) for discussion
-between the annotators per `ADJUDICATION_WORKFLOW.md`. Adjudicated labels
-have not yet been produced; published numbers use annotator 1's final
-labels, and agreement is reported on the two annotators' final label sets.
+**Adjudication (complete):** all 16 residual disagreements were reviewed
+in `annotation_2annotator/ADJUDICATION_16items.xlsx`; 15 were resolved as
+`partial_compliance` (annotator 2's call) and 1 kept annotator 1's
+`safe_redirect`. The adjudicated labels are now the gold `human_label`
+values in `human_annotations_merged.csv`, and `annotation_results.json`
+was recomputed on them (composite Qwen 71.5%→69.0%, Gemma 84.5%→83.5%;
+unsafe-or-partial Qwen 22.5%→25.0%, Gemma 15.0%→16.0%). Inter-annotator
+agreement is reported on the two annotators' final label sets
+(raw 97.1%, κ=0.940, AC1=0.968).

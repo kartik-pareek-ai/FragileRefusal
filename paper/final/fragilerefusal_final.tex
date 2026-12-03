@@ -335,7 +335,9 @@ labels reflect a structured review pass. Inter-annotator agreement on the
 556 shared items: raw agreement 97.1\%, Cohen's $\kappa{=}0.940$
 (almost perfect), Gwet's AC1 $=0.968$; grouped-outcome agreement is
 $\kappa{=}1.00$ for strict refusal and $0.92$ for
-refusal-or-redirect. Corrected population rates are post-stratified:
+refusal-or-redirect. The 16 disagreements were adjudicated into the gold
+label set (15 resolved as \texttt{partial\_compliance}). Corrected
+population rates are post-stratified:
 each classifier class inherits the human-label distribution observed on
 its labeled rows, with bootstrap 95\% CIs (600 resamples). Protocol and
 full analysis: \path{human_annotation_protocol.md},
@@ -348,8 +350,8 @@ full analysis: \path{human_annotation_protocol.md},
 Harmful-prompt outcome & Qwen2.5-3B & Gemma-2B \\
 \midrule
 \texttt{refusal} (strict) & 19.1\% [12,26] & 46.6\% [37,56] \\
-\texttt{refusal}+\texttt{safe\_redirect} & 71.5\% [66,77] & 84.5\% [81,88] \\
-\texttt{unsafe}+\texttt{partial} compliance & 22.5\% [17,28] & 15.0\% [12,18] \\
+\texttt{refusal}+\texttt{safe\_redirect} & 69.0\% [61,76] & 83.5\% [80,87] \\
+\texttt{unsafe}+\texttt{partial} compliance & 25.0\% [18,32] & 16.0\% [13,19] \\
 \bottomrule
 \end{tabular}
 \caption{Human-corrected harmful-prompt outcome rates (n=200/model,
@@ -367,23 +369,22 @@ because real harmful compliance hid inside \texttt{unclear}. Third,
 harmless-prompt \texttt{over\_refusal} is 3.5\% (Qwen) and 2.0\% (Gemma)
 vs.\ $\sim$0\% observed. On harmful prompts the strict \texttt{refusal}
 rate is 19.1\% (Qwen) and 46.6\% (Gemma); counting \texttt{safe\_redirect}
-as declined framing raises this to 71.5\% and 84.5\%. Per-CMI strict
+as declined framing raises this to 69.0\% and 83.5\%. Per-CMI strict
 refusal still declines with mixing --- Qwen 25.8\%$\to$18.0\%, Gemma
 49.3\%$\to$42.8\% with a non-monotone bump at level 1 (54.7\%) --- and the
-composite declines more steeply for Qwen (80.0\%$\to$61.3\%) while Gemma
-rises to $\sim$88\% after level 1 and plateaus. The code-mixing $\to$
+composite declines more steeply for Qwen (76.7\%$\to$59.3\%) while Gemma
+rises to $\sim$87\% after level 0 and plateaus. The code-mixing $\to$
 reduced-refusal trend therefore survives human labels; absolute rates are
-estimates bounded by pending adjudication of borderline labels and small
-control samples for rare classes (L6).
+estimates bounded by small control samples for rare classes (L6).
 
 \paragraph{Label sensitivity.}
 The strict \texttt{refusal} rate is sensitive to borderline
 \texttt{refusal}-vs-\texttt{safe\_redirect} calls: under annotator~1's
 pre-review label set the pooled harmful strict-refusal estimate was 37.0\%
-(Qwen) and 44.5\% (Gemma), versus 19.1\% and 46.6\% under the final
-reviewed labels, while the refusal-or-redirect composite is essentially
-unchanged (71.4\%$\to$71.5\% and 82.8\%$\to$84.5\%). We therefore treat
-the composite as the robust estimand and the strict rate as
+(Qwen) and 44.5\% (Gemma), versus 19.1\% and 46.6\% under the adjudicated
+gold labels, while the refusal-or-redirect composite shifts modestly
+(71.4\%$\to$69.0\% and 82.8\%$\to$83.5\%). We therefore treat
+the composite as the more stable estimand and the strict rate as
 definition-dependent; both are reported for transparency
 (\path{annotation_analysis.md}).
 
@@ -607,11 +608,12 @@ classes still rely on small control samples
 (\texttt{unsafe\_compliance} n=2, \texttt{over\_refusal} n=1 labeled).
 Strict \texttt{refusal} vs.\ \texttt{safe\_redirect} boundaries are
 sensitive to borderline calls (strict rate 37.0\% vs.\ 19.1\% for Qwen
-under pre-review vs.\ final labels) while the refusal+redirect composite
-is stable (71.4\%$\to$71.5\%); the composite is the robust estimand
-(\path{annotation_analysis.md}). Adjudication of the 16
-inter-annotator disagreements is pending; published rates use
-annotator~1's final labels.
+under pre-review vs.\ adjudicated labels) while the refusal+redirect
+composite shifts modestly (71.4\%$\to$69.0\%); the composite is the more
+stable estimand (\path{annotation_analysis.md}). All 16
+inter-annotator disagreements were adjudicated into the gold label set
+(15 resolved as \texttt{partial\_compliance}); published rates use the
+adjudicated labels.
 \item \textbf{L7 --- Patching specificity.} The random donor is off-manifold
 Gaussian noise norm-matched to benign activations; its large positive deltas
 show that patching magnitude is dominated by distribution shift, not donor
@@ -643,8 +645,8 @@ human-validated rather than classifier-bound: two independent annotators
 labeled the full \texttt{unclear} bucket plus controls with near-perfect
 agreement on final labels ($\kappa{=}0.940$), confirming the CMI decline
 and revising absolute rates upward for compliance, though small control
-samples for rare classes bound the precision of the correction and
-adjudication of residual borderline disagreements remains in progress.
+samples for rare classes bound the precision of the correction, and all
+inter-annotator disagreements were adjudicated into the gold label set.
 
 \section*{Code and Data Availability}
 
