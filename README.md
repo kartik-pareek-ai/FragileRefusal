@@ -324,10 +324,11 @@ mostly ordinary answers to harmless prompts plus real compliance it
 missed: human-corrected `unclear` is
 8.0% (Qwen) / 0.7% (Gemma), `unsafe_compliance` ≈ 5% in both models,
 strict refusal on harmful prompts is 19.1% / 46.6%, and the
-refusal-or-redirect composite is 71.5% / 84.5%. The CMI→refusal
+refusal-or-redirect composite is 69.0% / 83.5%. The CMI→refusal
 decline survives human labels (Qwen 25.8%→18.0%, Gemma 49.3%→42.8%
-strict, level 0→4). Adjudication of the 16 residual disagreements is
-in progress; published rates use annotator 1's final labels.
+strict, level 0→4). All 16 inter-annotator disagreements were adjudicated
+into the gold label set (15 resolved as `partial_compliance`); published
+rates use the adjudicated labels.
 
 ## Local verification
 
