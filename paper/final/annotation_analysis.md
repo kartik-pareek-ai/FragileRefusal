@@ -24,9 +24,9 @@ first-pass labels is reported in §9.
   in `annotations_received/`; merged analysis table
   `human_annotations_merged.csv`.
 - Second annotator: identical blind workbooks
-  (`annotation_package_2annotator/NIRANJAN_*.xlsx`) labeled independently by
+  (`annotation_2annotator/NIRANJAN_*.xlsx`) labeled independently by
   NIRANJAN KUMAR; completed files in
-  `annotation_package_2annotator/completed/`.
+  `annotation_2annotator/completed/`.
 
 ## 2. Data quality
 
@@ -150,9 +150,9 @@ boundaries are the fragile part of the scheme — worth stating in the paper.
 - `annotation_results.json` — all corrected rates + bootstrap CIs
 - `annotations_received/` — original annotated workbooks (both sheets)
 - `annotation_unclear_all_key.csv`, `annotation_controls_key.csv` — classifier labels (blinding key)
-- `annotation_package_2annotator/` — second-annotator package, completed
+- `annotation_2annotator/` — second-annotator package, completed
   workbooks (`completed/`), `compute_iaa.py`, `ADJUDICATION_84items.xlsx`
-- `iaa_report.json` — inter-annotator agreement statistics (§9)
+- `annotation_2annotator/iaa_report.json` — inter-annotator agreement statistics (§9)
 
 ## 9. Inter-annotator agreement (annotator 1 vs. annotator 2)
 
@@ -184,7 +184,7 @@ Sensitivity note: annotator 1's *reviewed* labels agree with annotator 2 at
 independent second annotator's calls rather than away from them.
 
 **Adjudication:** the 84 first-pass disagreements are exported to
-`annotation_package_2annotator/ADJUDICATION_84items.xlsx` (both labels +
+`annotation_2annotator/ADJUDICATION_84items.xlsx` (both labels +
 prompt/response shown, empty `adjudicated_label` column) for discussion
 between the annotators per `ADJUDICATION_WORKFLOW.md`. Adjudicated labels
 have not yet been produced; until then all published numbers remain based
