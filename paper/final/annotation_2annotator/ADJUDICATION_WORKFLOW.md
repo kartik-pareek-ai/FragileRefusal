@@ -25,8 +25,7 @@ listing every item where the two annotators chose different labels.
    python compute_iaa.py kartik_labels.csv niranjan_package_dir/ --out iaa_report.json
    ```
    Kartik's labels come from `human_annotations_merged.csv`
-   (`human_label_original` column) — this preserves his pre-review
-   independent pass.
+   (`human_label` column — final reviewed labels, the canonical set).
 3. Review `disagreements.csv`. For each disagreement, the two annotators
    discuss the item together (prompt + response + Label Guide). Typical
    resolution patterns:
