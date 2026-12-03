@@ -37,10 +37,11 @@ listing every item where the two annotators chose different labels.
    - `unclear` vs anything → prefer the specific label unless the
      response is truly garbled.
 4. Record the consensus as `adjudicated_label` in a NEW file
-   `adjudicated_labels.csv` (columns: `id`, `annotator1`, `annotator2`,
-   `adjudicated_label`, `resolution_note`). Items with agreement copy
-   their shared label into `adjudicated_label` too, so the file covers
-   all 556 rows.
+   `adjudicated_labels.csv` (columns: `model`, `id`, `annotator1`,
+   `annotator2`, `adjudicated_label`, `resolution_note` — `model` is
+   required because the same `id` appears under both models).
+   Items with agreement copy their shared label into
+   `adjudicated_label` too, so the file covers all 556 rows.
 5. The adjudicated set may be used for FINAL population estimates only
    if methodologically justified (it is the standard approach when two
    annotators + adjudication are used). Report BOTH the independent

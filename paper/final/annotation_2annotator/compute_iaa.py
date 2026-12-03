@@ -103,8 +103,10 @@ def cohens_kappa(y1, y2, labels):
 
 
 def gwet_ac1(y1, y2, labels):
+    """Gwet's AC1 over the DECLARED category set (unused categories kept,
+    matching Cohen's kappa denominator convention)."""
     n = len(y1)
-    cats = sorted(set(y1) | set(y2))
+    cats = list(labels)
     q = len(cats)
     pa = sum(1 for a, b in zip(y1, y2) if a == b) / n
     pis = []
@@ -197,8 +199,8 @@ def main():
     with open(dis_path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["model", "id", "annotator1", "annotator2"])
-        for k, a, b in dis:
-            model, iid = k.split("::", 1)
+        for dkey, a, b in dis:
+            model, iid = dkey.split("::", 1)
             w.writerow([model, iid, a, b])
     print(f"wrote {dis_path}")
 
