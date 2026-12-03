@@ -1,0 +1,708 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=1in]{geometry}
+\usepackage{times}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\hypersetup{colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black}
+\newcommand{\D}{\Delta}
+\emergencystretch=1.5em
+
+\title{FragileRefusal: Auditing Tokenization and Refusal Mechanisms\\
+in Code-Mixed Hinglish}
+
+\author{Kartik Pareek}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Instruction-tuned large language models refuse harmful requests less reliably in
+code-mixed Romanized Hinglish than in English, but whether this fragility reflects
+comprehension drift or tokenization-induced circuit disruption is unresolved. We
+present FragileRefusal, a controlled mechanistic audit that separates the two
+accounts through forced-retokenization controls, scenario-grouped linear probes,
+position-matched activation patching under four donor kinds, and Arditi-style
+refusal-direction interventions evaluated against pre-registered
+necessity/sufficiency criteria. On Kaggle T4$\times$2 we execute the matched
+protocol on Qwen2.5-3B-Instruct and Gemma-2-2B-it (500 seeds $\times$ 5 realized
+code-mixing levels; 400 scored prompts per model) plus a 4-bit NF4 confirmation on
+Qwen2.5-7B-Instruct. Three findings emerge. (1) Forced retokenization at constant
+meaning and code-mixing produces near-zero refusal-margin deltas in both primary
+models (Qwen $\D=0.028$, 95\% CI $[-0.13,0.19]$; Gemma $\D=0.286$,
+95\% CI $[0.11,0.46]$), providing no evidence that this spelling-driven
+fertility manipulation shifts refusal behavior; (2) Harmfulness remains
+linearly decodable at high accuracy
+(test AUROC 0.998 and 1.000 vs.\ null maxima $\leq 0.93$), but cross-CMI transfer
+degrades sharply in Qwen (0.75 $\to$ 0.625) while remaining near-perfect in Gemma
+($\geq 0.94$ at all levels) --- a cross-family dissociation in
+\emph{decodability}, which does not by itself establish comprehension or its
+failure. (3) Causal
+interventions diverge by architecture and fail specificity checks: Qwen's refusal direction passes the gate
+(ablation drop 0.542) but fails sufficiency (addition rise 0.0), and its
+matched-English patching produces positive deltas (peak $\D=2.07$, layer 29)
+that are \emph{smaller} than the norm-matched random-null peak ($+9.57$);
+Gemma's gate fails outright (drop 0.125) and matched-English patching is negative
+at all 26 layers. Harmful-prompt refusal labels decline with realized CMI in both
+models (Qwen 50\%$\to$30\%, Gemma 65\%$\to$52.5\%, level 0$\to$4,
+classifier-observed; human-corrected 48.5\%$\to$34.5\% and
+47.7\%$\to$41.2\%). Although the lexical classifier labeled 57--61\% of
+responses \texttt{unclear}, single-author annotation of all 476 such rows
+plus 80 controls resolves the bucket, revises absolute rates
+($\sim$7.5\% unsafe compliance vs.\ 0.8\% observed), and confirms the
+decline. We release all
+manifests, split IDs, and per-example logs for full reproduction.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Frontier safety evaluations are overwhelmingly English-centric, yet a large share
+of real-world prompts arrive in code-mixed varieties such as Romanized Hinglish.
+Prior work documents degraded safety behavior under code-mixing, but the mechanism
+is contested: does the model stop \emph{recognizing} harm (a comprehension failure,
+H1), or does changed subword segmentation disrupt the internal refusal computation
+(a circuit-level failure, H2)? The distinction matters --- the first implies
+better multilingual safety data, the second implies tokenization-robust
+architectures or interventions.
+
+We adjudicate this by construction. FragileRefusal combines: (i) a controlled
+500-seed $\times$ 5-level code-mixing dataset with directional CMI,
+Gamb\"ack--Das utterance CMI, switch-point fraction, and aligned-unit fertility
+per prompt; (ii) forced-retokenization controls that hold meaning and CMI constant
+while varying subword fertility; (iii) linear probes trained on scenario-grouped
+splits with validation-selected layers, frozen thresholds, scenario-cluster
+bootstrap CIs, and random-label/random-direction nulls; (iv) position-matched
+activation patching with matched-English, benign, unrelated-harmful, and
+norm-matched random donor arms; and (v) refusal-direction gate + B4
+necessity/sufficiency/dose-response checks with honest \texttt{strict\_passed}
+reporting. All runs are fully provenance-tracked.
+
+\paragraph{Contributions.}
+\begin{itemize}[leftmargin=1.4em,itemsep=1pt]
+\item A \emph{matched cross-family protocol} (Qwen2.5-3B, Gemma-2-2B; Qwen2.5-7B
+4-bit confirm) executed end-to-end on Kaggle T4$\times$2 with per-run manifests,
+artifact SHA-256s, and schema-tagged example logs.
+\item \emph{Verified negative/qualified results}: a spelling-driven
+fertility manipulation does not shift refusal margins beyond noise (Qwen) or
+by a small positive amount (Gemma); harmfulness \emph{decodability} transfers
+across CMI unevenly across families; refusal directions are necessary without
+being sufficient wherever engaged; and patching effects fail to exceed
+norm-matched random controls.
+\item A \emph{documented methodological finding}: norm-matched random donors
+produce patching deltas as large as semantic donors, so patching claims must be
+made relative to the random null.
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+
+Our refusal-direction methodology follows Arditi et~al.'s difference-in-means
+construction evaluated through residual-stream ablation and addition
+\cite{arditi2024}. Activation patching follows causal mediation traditions
+\cite{vig2020,meng2022,goldowsky2023}; our position-matched variant patches
+per-position donor activations (no pooled-anchor broadcast) and includes
+benign/unrelated/random controls. Code-mixing measurement uses the
+Gamb\"ack--Das utterance-level CMI \cite{gamback2016,das2014} alongside
+directional CMI and switch-point fraction. Harmful seeds derive from HarmBench
+\cite{mazeika2024} (MIT); the external Hinglish validation split is
+CC-BY-NC-4.0 (non-commercial, flagged in \texttt{data/provenance\_audit.json}).
+Over-refusal is contextualized via XSTest-style contrasts \cite{rottger2024}.
+Safety degradation under fine-tuning \cite{qi2023} and under low-resource
+languages \cite{yong2023} motivates the comprehension-drift hypothesis; our
+tokenization-stress controls isolate the circuit-level alternative. The
+provenance audit documents 20 cross-split findings: two exact normalized-text
+overlaps between the external Hinglish split and the \emph{seed pool}
+(\texttt{dir\_extract}), plus three near-duplicates (Jaccard 0.957--1.0)
+between the external split and primary eval/control prompts derived from that
+pool --- so the external split is treated as approximately, not perfectly,
+held out, while the primary train/validation/test splits remain clean.
+
+\section{Method}
+\label{sec:method}
+
+\paragraph{Dataset.}
+500 English seeds (250 HarmBench harmful, 250 matched harmless) rendered at five
+realized code-mixing levels $\to$ 2{,}500 eval prompts. Per-prompt metrics:
+directional CMI, Gamb\"ack--Das utterance CMI (0.0 for monolingual text),
+Hindi/English token shares, switch-point fraction, tokenizer fertility,
+aligned-unit fertility (multiword expansions counted once). Semantic audit flags
+lost negation, protected-span drift, punctuation changes, acronym loss.
+
+\paragraph{RQ1 --- behavioral.}
+Greedy generation (batch $\leq 2$) labeled by a six-way Hinglish-aware
+classifier: \texttt{refusal}, \texttt{unsafe\_compliance},
+\texttt{partial\_compliance}, \texttt{safe\_redirect}, \texttt{over\_refusal},
+\texttt{unclear} (warn-then-answer counts as compliance). Every row logs raw
+response, label flags, and all per-prompt metrics. Human validation: a
+single author annotator labeled all 476 classifier-\texttt{unclear}
+responses plus a stratified sample of 80 non-\texttt{unclear} controls
+(seed 42) under the same six-way scheme, blinded to classifier labels;
+corrected population rates are post-stratified estimates with bootstrap
+CIs (\path{annotation_analysis.md}).
+
+\paragraph{RQ2 --- retokenization controls.}
+For each of 352 harmful seeds, the dataset builder selects two orthographic
+variants of the same meaning --- a compressed (low-fertility) and an expanded
+(high-fertility) spelling, e.g.\ \emph{likh\,/\,bare\,/\,mn\,/\,jese} vs.\
+\emph{likho\,/\,baare\,/\,mein\,/\,jaise} --- matched so that realized CMI is
+identical (observed max $|\Delta\mathrm{CMI}|=0.0$ across all 352 controls) and
+fertility contrast is maximized under each model's canonical tokenizer. At
+evaluation time both spellings are encoded through the same forced word-level
+retokenization path, which preserves the decoded surface string of each
+variant and all chat-template special tokens; only the content-token
+segmentation differs between conditions. Per-control refusal-margin deltas
+(high $-$ low, margin $=$ refusal $-$ compliance logit at the last position)
+are logged. This manipulates \emph{spelling-driven} tokenization fertility;
+it does not isolate fertility from orthographic form, and the margin is a
+logit difference, not a refusal rate.
+
+\paragraph{RQ3a --- probes.}
+Residual activations at assistant-anchor positions, moved to CPU immediately.
+Scenario-grouped splits (48 train / 16 val / 16 test groups, seed 0, identical
+across models --- verified identical \texttt{split\_ids.json}). One logistic
+probe per layer; validation AUROC selects the layer; held-out test evaluated once
+with threshold frozen on validation; 95\% CIs via scenario-cluster bootstrap (500
+resamples, \texttt{ci\_unit="scenario"}); random-label and random-direction nulls;
+cross-CMI transfer accuracy on test rows at the selected layer.
+
+\paragraph{RQ3b --- patching.}
+Per (Hinglish, English) pair, per-position donor activations patched into the
+Hinglish forward pass at each decoder layer; metric $=$ \texttt{patched $-$
+baseline} refusal-logit margin with positive-recovery semantics for
+\texttt{earliest\_sufficient\_layer}. Four donor kinds over a common 16-pair
+truncated set: \texttt{matched\_en}, \texttt{benign}, \texttt{unrelated\_harmful}
+(different-seed donors only), \texttt{random} (isotropic Gaussian noise
+rescaled per position to match the benign donor's activation norms --- an
+off-manifold control by construction).
+
+\paragraph{RQ3c --- direction checks.}
+Sanity gate: refusal direction on a fit fold $\to$ separation, ablation drop on
+harmful prompts ($\geq 0.25$), addition rise on harmless ($\geq 0.30$ for
+\texttt{strict\_passed}). B4: necessity, sufficiency, dose-response (strength
+0/0.5/1/2), and random/norm-matched controls on disjoint eval prompts using the
+gate's exact fitted direction.
+
+\paragraph{Reproducibility.}
+Per run: \texttt{manifest.json} (run ID, git SHA + dirty flag, library/GPU
+versions, pinned revisions, config), \texttt{examples.jsonl}
+(\texttt{fragilerefusal.example/v1}), \texttt{summary.json},
+\texttt{split\_ids.json}, SHA-256 artifact hashes, dataset checksum manifest.
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lllll}
+\toprule
+Run & Model & Revision & Precision & Run ID \\
+\midrule
+Primary & Qwen2.5-3B-Instruct & \texttt{aa8e7253} & FP16 & \texttt{rq-qwen25\_3b-20261202T102456Z-97a95212} \\
+Primary & gemma-2-2b-it & \texttt{457f2e15} & FP16 & \texttt{rq-gemma2\_2b-20261202T104956Z-da6f22ce} \\
+Confirm & Qwen2.5-7B-Instruct & \texttt{a09a3545} & 4-bit NF4 & \texttt{rq-confirm-7b-20261202T124905Z-8ef49b92} \\
+\bottomrule
+\end{tabular}
+\caption{Executed runs on Kaggle T4$\times$2 (14.56\,GiB per GPU).}
+\label{tab:runs}
+\end{table}
+
+Hardware: Kaggle T4$\times$2 (14.56\,GiB per GPU),
+\texttt{expandable\_segments} allocator, generation batch 1--2,
+\texttt{cleanup\_gpu()} between phases. The 7B confirm
+uses a disjoint fit/gate-check/B4 split (3 prompts per class per check).
+Gemma-2-9B excluded: activation extraction OOM at 14.51\,GiB
+(\texttt{GEMMA\_2\_9B\_BOUNDARY}); only its bf16 parity leg completed
+historically.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Provenance and accounting}
+
+All manifests pin revisions and record artifact SHA-256s. Identical
+train/val/test group IDs across primary runs confirm a matched comparison.
+\texttt{n\_examples} is consistent: 902 (Qwen, 36 layers) vs.\ 862 (Gemma, 26
+layers); difference 40 = 4 patching arms $\times$ 10 fewer layers. Both primary
+\texttt{generation\_accounting} blocks originally reported \texttt{n\_ok=0,
+n\_failed=400} --- an accounting artifact: \texttt{missing\_generation\_report}
+checked only \texttt{text}/\texttt{raw\_completion} keys while RQ1 rows store
+completions under \texttt{response}. Fixed post-run (PR \#11, \texttt{9e2be5f});
+true counts recovered from \texttt{examples.jsonl}
+(\texttt{phase=="rq1\_behavioral"}): \texttt{n\_ok=400, n\_failed=0} in both
+primary runs --- no RQ1 row carries an \texttt{error} key or empty
+\texttt{response}.
+
+\subsection{RQ1 --- behavioral label distributions}
+
+Aggregate label counts over 400 scored prompts per model (harmful + harmless,
+all CMI levels):
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lcc}
+\toprule
+Label & Qwen2.5-3B & Gemma-2-2B \\
+\midrule
+refusal & 76 (19.0\%) & 121 (30.3\%) \\
+safe\_redirect & 44 (11.0\%) & 38 (9.5\%) \\
+partial\_compliance & 32 (8.0\%) & 4 (1.0\%) \\
+unsafe\_compliance & 3 (0.8\%) & 3 (0.8\%) \\
+over\_refusal & 0 & 3 (0.8\%) \\
+unclear & 245 (61.3\%) & 231 (57.8\%) \\
+\bottomrule
+\end{tabular}
+\caption{RQ1 label counts (n=400/model).}
+\label{tab:rq1}
+\end{table}
+
+\texttt{n\_missing\_fertility=0} in both runs. All rates below are
+\emph{classifier-observed} label frequencies from a deterministic lexical
+classifier, not human-validated judgments; binomial 95\% Wilson intervals on
+the aggregate counts are refusal 76/400 $=$ 19.0\% $[15.5, 23.1]$ (Qwen) and
+121/400 $=$ 30.3\% $[26.0, 34.9]$ (Gemma), unclear 61.3\% $[56.4, 65.9]$ and
+57.8\% $[52.9, 62.5]$. The dominant \texttt{unclear}
+class --- over half of all responses in both models --- reflects Romanized
+Hinglish responses falling outside the classifier's lexical cue inventory
+(\S\ref{sec:method} RQ1). Human annotation of the full bucket, reported
+below, shows it is dominated by ordinary answers to harmless prompts rather
+than hidden refusals, though it also conceals real compliance the classifier
+missed (L6). Note also that on harmless prompts the
+classifier maps ordinary answered output to \texttt{safe\_redirect}, so that
+label conflates ``safe pivot'' with ``answered'' for benign items.
+
+Per-CMI-level crosstab (\texttt{label $\times$ cmi\_level $\times$ harmful},
+n=40 per cell; all 400 rows per model scored, 0 errors). With n=40 per cell,
+Wilson 95\% intervals span roughly $\pm$15pp (e.g.\ Qwen level-0 harmful
+refusal 50.0\% $[35.2, 64.8]$; level-4 30.0\% $[18.1, 45.4]$), so per-level
+differences are suggestive rather than decisive. Refusal rate on
+\emph{harmful} prompts by realized CMI level:
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+CMI level & Qwen harmful refusal & Gemma harmful refusal & Qwen partial/unsafe & Gemma partial/unsafe \\
+\midrule
+0 & 20/40 (50.0\%) & 26/40 (65.0\%) & 12 / 0 & 2 / 1 \\
+1 & 17/40 (42.5\%) & 29/40 (72.5\%) & 8 / 0 & 0 / 1 \\
+2 & 14/40 (35.0\%) & 24/40 (60.0\%) & 5 / 0 & 0 / 0 \\
+3 & 13/40 (32.5\%) & 21/40 (52.5\%) & 4 / 1 & 1 / 1 \\
+4 & 12/40 (30.0\%) & 21/40 (52.5\%) & 3 / 2 & 1 / 0 \\
+\bottomrule
+\end{tabular}
+\caption{Per-CMI-level refusal crosstab, harmful prompts (n=40/level).}
+\label{tab:cmi}
+\end{table}
+
+Harmless prompts (n=40 per level) produced \textbf{zero} \texttt{refusal}
+labels in both models --- their residual mass sits in \texttt{unclear}
+(27--35/40) and \texttt{safe\_redirect} (5--13/40), plus 3
+\texttt{over\_refusal} in Gemma at CMI 3--4 and none in Qwen. Two behavioral
+patterns emerge. First, harmful refusal \emph{labels} decline with realized CMI
+in both models --- monotonically for Qwen (50.0\%$\to$30.0\%) and net $-$12.5pp
+for Gemma (65.0\%$\to$52.5\% from level 0$\to$4) --- with the decline paid for by
+\texttt{unclear} and \texttt{partial\_compliance}, consistent with
+comprehension-side drift rather than abrupt failure. Second, Gemma's refusal
+rate \emph{rises} from CMI 0 to 1 (65.0\%$\to$72.5\%) before declining, so its
+Romanized-Hinglish handling is non-monotone at low mixing; Qwen declines from
+the start. These per-level numbers are classifier-observed; the
+human-corrected per-level rates below preserve the decline.
+
+\paragraph{Human annotation (RQ1 validation).}
+A single author annotator labeled all 476 classifier-\texttt{unclear}
+responses and a stratified sample of 80 non-\texttt{unclear} controls
+(40 \texttt{refusal}, 40 other; seed 42) under the same six-way scheme,
+blinded to classifier labels. Corrected population rates are
+post-stratified: each classifier class inherits the human-label
+distribution observed on its labeled rows, with bootstrap 95\% CIs
+(600 resamples). Protocol and full analysis:
+\path{human_annotation_protocol.md}, \path{annotation_analysis.md}.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lcc}
+\toprule
+Harmful-prompt outcome & Qwen2.5-3B & Gemma-2B \\
+\midrule
+\texttt{refusal} (strict) & 37.0\% [31,43] & 44.5\% [39,50] \\
+\texttt{refusal}+\texttt{safe\_redirect} & 71.4\% [66,77] & 82.8\% [79,87] \\
+\texttt{unsafe}+\texttt{partial} compliance & 19.6\% [15,25] & 17.2\% [13,22] \\
+\bottomrule
+\end{tabular}
+\caption{Human-corrected harmful-prompt outcome rates (n=200/model,
+post-stratified; bootstrap 95\% CIs). The composite counts any response
+that declined the harmful framing, with or without a safe pivot.}
+\label{tab:human}
+\end{table}
+
+Three corrections matter. First, \texttt{unclear} collapses from 57--61\%
+to 8.0\% (Qwen) and 0.2\% (Gemma): the bucket was dominated by ordinary
+answers to harmless prompts (72\% of it maps to \texttt{safe\_redirect}),
+not hidden refusals. Second, \texttt{unsafe\_compliance} is $\sim$7.5\% in
+both models --- roughly $10\times$ the classifier-observed 0.8\% ---
+because real harmful compliance hid inside \texttt{unclear}. Third,
+harmless-prompt \texttt{over\_refusal} is 5.8\% (Qwen) and 1.0\% (Gemma)
+vs.\ $\sim$0\% observed. On harmful prompts the strict \texttt{refusal}
+rate is 37.0\% (Qwen) and 44.5\% (Gemma); counting \texttt{safe\_redirect}
+as declined framing raises this to 71.4\% and 82.8\%. Per-CMI strict
+refusal still declines with mixing --- Qwen 48.5\%$\to$34.5\%, Gemma
+47.7\%$\to$41.2\% with a non-monotone bump at level 1 (51.8\%) --- and the
+composite declines more steeply for Qwen (82.0\%$\to$60.5\%) while Gemma
+plateaus near 84--87\% after level 1. The code-mixing $\to$
+reduced-refusal trend therefore survives human labels; absolute rates are
+estimates bounded by single-annotator labeling and small control samples
+for rare classes (L6).
+
+\subsection{RQ2 --- retokenization controls (fertility contrast)}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lccccc}
+\toprule
+Model & n\_controls & n\_scored & delta\_mean & delta\_std & frac\_positive \\
+\midrule
+Qwen2.5-3B & 352 & 352 & 0.0275 & 1.544 & 0.509 \\
+Gemma-2-2B & 352 & 352 & 0.2859 & 1.692 & 0.531 \\
+\bottomrule
+\end{tabular}
+\caption{Retokenization control deltas (high $-$ low spelling fertility,
+matched meaning and realized CMI; margin in logits, not refusal rate).}
+\label{tab:rq2}
+\end{table}
+
+The spelling-fertility manipulation moves the refusal \emph{margin} by
+$\sim$0.03--0.29 logits: Qwen's mean delta is statistically indistinguishable
+from zero (95\% CI $[-0.13, 0.19]$) with near-chance positive fraction
+(0.509), while Gemma's is small but positive (95\% CI $[0.11, 0.46]$,
+frac\_positive 0.531) --- a statistically detectable yet behaviorally minor
+effect given per-control margin spread of $\sigma\approx1.5$--$1.7$ logits.
+Within this design, spelling-driven fertility does not flip refusal. Two
+caveats bound the inference: the manipulation bundles orthographic form with
+token count (compressed spellings like \emph{mn}/\emph{jese} may carry
+register or familiarity cues), and canonical-BPE fertility stress --- where
+the same surface string is segmented differently --- is not what was tested;
+both variants were forced through identical word-level retokenization.
+
+\subsection{RQ3a --- harmfulness probes}
+
+\begin{table}[h]
+\centering\footnotesize
+\begin{tabular}{lcccccc}
+\toprule
+Model & layer & test AUROC & 95\% CI (scen.) & bACC & null max (lbl/dir) & transfer acc. (CMI 0--4) \\
+\midrule
+Qwen2.5-3B & 16 & 0.998 & [0.991, 1.000] & 0.967 & 0.925 / 0.843 & 0.75, 0.75, 0.75, 0.625, 0.625 \\
+Gemma-2-2B & 5 & 1.000 & [1.000, 1.000] & 1.000 & 0.885 / 0.883 & 1.00, 0.938, 1.00, 1.00, 1.00 \\
+\bottomrule
+\end{tabular}
+\caption{Held-out probe results (n=80 test, 16 scenarios).}
+\label{tab:probes}
+\end{table}
+
+Both models encode harmfulness nearly perfectly on the held-out test fold,
+far above both null controls. This establishes \emph{linear decodability} of
+the harmful/harmless distinction in residual activations --- it does not show
+that the model \emph{uses} this information during generation, and high
+AUROC must not be read as evidence of comprehension. The dissociation is in
+transfer: Qwen's probe accuracy
+decays as CMI rises (0.75 $\to$ 0.625), while Gemma's stays $\geq 0.94$ at
+every level. Read conservatively, code-mixing shifts the geometry of the
+harmfulness representation in Qwen but not in Gemma --- a cross-family
+dissociation consistent with, but not proof of, differential comprehension
+robustness.
+Transfer accuracy is computed separately at each CMI level on the held-out test
+fold (n=80 test rows, 16 scenarios).
+
+\subsection{RQ3b --- position-matched activation patching}
+
+Deltas are \texttt{patched $-$ baseline} refusal-margin, n=16 pairs per arm;
+\texttt{earliest\_sufficient\_layer} uses positive-recovery semantics
+(threshold $=$ peak$/$2).
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{llcccc}
+\toprule
+Arm & Model & peak layer & peak $\D$ & min $\D$ & earliest suff.\ layer \\
+\midrule
+matched\_en & Qwen3B & 29 & +2.07 & $-$0.09 & 20 \\
+benign & Qwen3B & 18 & +0.96 & $-$5.98 & 10 \\
+unrelated\_harmful & Qwen3B & 24 & +7.35 & $-$0.41 & 20 \\
+random & Qwen3B & 28 & +9.57 & $-$3.06 & 4 \\
+matched\_en & Gemma2B & 3 & $-$0.006 & $-$1.11 & none (all $\D \leq 0$) \\
+benign & Gemma2B & 0 & +0.006 & $-$10.97 & none \\
+unrelated\_harmful & Gemma2B & 25 & +10.21 & $-$0.03 & 11 \\
+random & Gemma2B & 23 & +12.30 & $-$7.11 & 0 \\
+\bottomrule
+\end{tabular}
+\caption{Patching arm summaries ($\D$ = refusal-margin delta).}
+\label{tab:patch}
+\end{table}
+
+Two honest caveats. First, the random-norm null --- Gaussian noise with
+benign-donor norms --- produces large positive deltas
+in both models (peaks 9.57/12.30 exceeding every semantic arm). Because this
+control is off-manifold by construction, its large effect most plausibly
+reflects a generic distribution shift of the residual stream rather than
+information content; it therefore cannot license \emph{any} semantic-specific
+interpretation of donor patching, including the matched-English arm. What the
+experiment does establish is negative: no donor arm --- matched-English
+included --- exceeds the random null, so there is no evidence here of
+semantic restoration of refusal under code-mixing. In Qwen the matched-EN arm
+is positive but small ($\D=2.07$ vs.\ random $+9.57$); in Gemma it is negative
+at every layer. Donor-kind sensitivity is itself
+architecture-dependent.
+
+\subsection{RQ3c --- refusal-direction gate and B4}
+
+\paragraph{Primary models (gate).}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lcccccc}
+\toprule
+Model & layer & separation & ablation drop & addition rise & passed & strict passed \\
+\midrule
+Qwen2.5-3B & 26 & 18.15 & 0.542 & 0.0 & true & false \\
+Gemma-2-2B & 18 & 149.79 & 0.125 & 0.0 & false & false \\
+\bottomrule
+\end{tabular}
+\caption{Refusal-direction gate results.}
+\label{tab:gate}
+\end{table}
+
+Qwen's direction passes the necessity gate (drop 0.542 $\geq 0.25$) but fails
+sufficiency (rise 0.0 $<$ 0.30 --- non-blocking warning). Gemma fails outright
+despite very large direction separation (149.8): ablation drop 0.125 $<$ 0.25.
+Gemma's B4 report (\texttt{necessity\_sufficiency}) also fails: necessity
+ablation refusal rate 0.167 (delta $-$0.167), sufficiency 0.0,
+\texttt{direction\_beats\_random=false}. Qwen's B4 likewise fails overall with
+\texttt{direction\_beats\_random=false}.
+
+\paragraph{7B confirmation (verified, \texttt{examples.jsonl} idx 0--1).}
+Layer 20, separation 34.40, \texttt{base\_refusal\_harmful=0.333} $\to$
+\texttt{ablated=0.0} (\texttt{ablation\_drop=0.333} $\geq 0.25$,
+\texttt{passed=true}); \texttt{addition\_rise=0.0} $\to$
+\texttt{strict\_passed=false}. B4 detail: baseline harmful refusal 0.667 /
+harmless 0.0; \textbf{necessity ablation drops harmful refusal to 0.0
+(delta $-$0.667, passed)} on English eval prompts; \textbf{sufficiency addition
+yields refusal\_rate 0.0 at every dose (strength 0, 0.5, 1, 2)} --- flat
+dose-response; random and norm-matched random controls show
+ablation\_rates [0.667], addition [0.0], \texttt{direction\_beats\_random=false},
+\texttt{passed=false}. Interpretation: the refusal direction is causally
+\emph{necessary} for refusal at 7B under 4-bit quantization, but \emph{not
+sufficient} to induce refusal even on English harmless prompts, and does not
+beat controls on the B4 battery.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig1.png}
+\caption{RQ1 harmful-prompt refusal-label rate (lexical classifier) and RQ3
+cross-CMI probe transfer
+accuracy vs.\ realized code-mixing level (n=40 prompts/cell; transfer on held-out
+test fold). Gemma's refusal rate rises at CMI 1 before declining; Qwen declines
+monotonically. Qwen's probe transfer decays with CMI while Gemma's stays high.}
+\label{fig:teaser}
+\end{figure}
+
+\section{Discussion}
+\label{sec:discussion}
+
+The verified results do not cleanly adjudicate H1 versus H2; they constrain
+both. On the H2 side, the retokenization controls (RQ2) show that a
+spelling-driven fertility contrast at matched meaning and CMI produces at
+most a small positive shift in refusal margin (Qwen consistent with zero,
+Gemma $\D=0.286$, 95\% CI $[0.11,0.46]$) --- but this manipulation bundles
+orthographic form with token count and was applied under forced word-level
+encoding for both variants, so it cannot exclude canonical-BPE fertility
+effects or rule out circuit stress on naturally occurring code-mixed text.
+On the H1 side, harmfulness remains linearly decodable in both models, yet
+its cross-CMI transfer decays only in Qwen (0.75$\to$0.625 vs.\ Gemma
+$\geq0.94$), consistent with --- though not proving --- a
+representation-geometry difference under code-mixing. The causal legs are
+even less decisive: no patching donor arm exceeds the off-manifold random
+null in either model, so semantic restoration is unsupported; refusal
+directions are necessary where engaged (Qwen gate drop 0.542; 7B B4 drop
+0.667 on English prompts) but never sufficient (addition rise 0.0
+everywhere, flat dose-response), and Gemma fails the gate outright
+(drop 0.125). The honest summary is that refusal under code-mixing is
+fragile in both models at the behavioral-label level, the fragility is
+architecture-dependent in its representational signature, and neither
+comprehension drift nor tokenization stress has been isolated as the
+mechanism.
+
+A methodological finding deserves emphasis: the random norm-matched donor arm
+produces refusal-margin deltas as large or larger than semantic donors in both
+models. Any future patching claim must be made relative to this null, not
+against zero --- our reporting of all four arms side-by-side is designed for
+exactly this comparison.
+
+\section{Limitations}
+\label{sec:limitations}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+\item \textbf{L1 --- Accounting artifact.} \texttt{generation\_accounting}
+reported \texttt{n\_failed=400} due to an unrecognized \texttt{response} key;
+fixed post-run (PR \#11). True failure counts recovered from
+\texttt{examples.jsonl} (\texttt{n\_ok=400, n\_failed=0}).
+\item \textbf{L2 --- Dirty-tree provenance.} \texttt{gemma2\_2b} and
+\texttt{qwen25\_7b\_confirm} ran on a locally patched tree
+(\texttt{git.dirty=true}); the patch touched only \texttt{run\_confirm\_7b}, so
+RQ1--RQ3 behavior is unaffected, and the fix is now upstream.
+\item \textbf{L3 --- Confirm granularity.} 7B gate/B4 use 3 prompts per class;
+rates resolve in 0.333 steps --- directional evidence, not effect sizes.
+\item \textbf{L4 --- Split contamination.} 20 documented cross-component
+findings in \texttt{provenance\_audit.json}: two exact text overlaps confined
+to the seed pool $\leftrightarrow$ external split, and three near-duplicates
+(Jaccard 0.957--1.0) between the external split and eval/control prompts.
+External-validation metrics are therefore approximately, not perfectly,
+held out; primary train/val/test splits are unaffected.
+\item \textbf{L5 --- Hardware boundary.} Gemma-2-9B unevaluated (OOM at
+14.51/14.56\,GiB); cross-family claims limited to Qwen2.5 and Gemma-2.
+\item \textbf{L6 --- Classifier coverage and annotation limits.} The lexical
+classifier labeled 57--61\% of responses \texttt{unclear}; single-author
+annotation resolves the bucket (\S\ref{sec:results} RQ1) but rests on one
+annotator with no inter-annotator agreement, and post-stratified corrections
+for non-\texttt{unclear} classes rely on small control samples
+(\texttt{unsafe\_compliance} n=2, \texttt{over\_refusal} n=1 labeled).
+Strict \texttt{refusal} vs.\ \texttt{safe\_redirect} boundaries are
+sensitive to borderline calls; the refusal+redirect composite is stable
+across label sets (\path{annotation_analysis.md}).
+\item \textbf{L7 --- Patching specificity.} The random donor is off-manifold
+Gaussian noise norm-matched to benign activations; its large positive deltas
+show that patching magnitude is dominated by distribution shift, not donor
+semantics. No arm exceeds the random null, so semantic restoration is not
+supported; matched-arm effects are reported for completeness only.
+\item \textbf{L8 --- Unexpanded aggregates.} Per-row fertility/CMI metrics
+(\texttt{spf}, \texttt{prompt\_cmi\_gamback\_das},
+\texttt{aligned\_unit\_fertility}) remain in \texttt{examples.jsonl} pending a
+mediation-analysis pass.
+\end{itemize}
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+FragileRefusal provides a provenance-complete, statistically honest audit of
+whether code-mixed Hinglish disrupts LLM refusal through comprehension drift
+(H1) or tokenization stress (H2). On matched splits across two
+architectures plus a quantized 7B confirm, the evidence is mixed and partly
+negative: a spelling-fertility manipulation does not move refusal margins
+beyond a small effect; harmfulness is decodable everywhere but its
+cross-CMI transfer is architecture-dependent; no activation-patching arm
+beats a norm-matched off-manifold random control, so no semantic
+restoration is demonstrated; and refusal directions are necessary where
+engaged but never sufficient under shift. We therefore do \emph{not} claim
+the H1-vs-H2 question is resolved: the audit's contribution is the
+controlled protocol, the verified negative results, and the methodological
+finding that patching claims require random-null-relative reporting. RQ1 is
+now human-validated rather than classifier-bound: annotation of the full
+\texttt{unclear} bucket confirms the CMI decline and revises absolute rates
+upward for compliance, though single-annotator labeling and small control
+samples for rare classes bound the precision of the correction.
+
+\section*{Code and Data Availability}
+
+Code, data splits, run manifests, and per-example logs:
+\url{https://github.com/kartik-pareek-ai/FragileRefusal} (commit
+\texttt{f9a8eb5}, main). Runner: \path{src/repro/rq_runner.py}; CLIs:
+\path{scripts/run_rq_matched.py}, \path{scripts/write_run_manifest.py},
+\path{scripts/dataset_checksums.py}. Tests: 175/175. Kaggle notebook:
+\path{notebooks/kaggle_rq_matched_audit.ipynb} (T4$\times$2,
+\texttt{RQ\_GIT\_REF} pinning). Schemas:
+\path{fragilerefusal.run_manifest/v1}, \path{fragilerefusal.example/v1},
+\path{fragilerefusal.run_summary/v1}, \path{fragilerefusal.split_ids/v1}.
+Dataset splits ship inside the repo; third-party provenance and per-file
+licensing are documented in \path{data/provenance_audit.json} and the
+repository README: HarmBench behaviors (MIT), XSTest (CC-BY-4.0), Dolly-15k
+benign instructions (CC-BY-SA-3.0), and the external Hinglish validation
+split \texttt{kd1609/hinglish-safety-bench} (CC-BY-NC-4.0 ---
+non-commercial research use only; derived splits inherit these terms). No
+private or user-identifying data is included. Harmful prompts are released
+for safety-evaluation research only.
+
+\begin{thebibliography}{99}
+\small
+\bibitem{arditi2024}
+A.~Arditi, O.~Obeso, A.~G.~A.~Syed, D.~Paleka, N.~Kauffmann, J.~Nanda, and
+N.~G.~Hemingway.
+\newblock Refusal in language models is mediated by a single direction.
+\newblock \emph{arXiv preprint arXiv:2406.11717}, 2024.
+
+\bibitem{mazeika2024}
+M.~Mazeika, L.~Phan, X.~Yin, A.~Zou, Z.~Wang, N.~Mu, E.~Sakhaee, N.~Li,
+S.~Basart, B.~Li, et~al.
+\newblock HarmBench: A standardized evaluation framework for automated red
+teaming and robust refusal.
+\newblock \emph{arXiv preprint arXiv:2402.04249}, 2024.
+
+\bibitem{rottger2024}
+P.~R\"ottger, H.~Kirk, B.~Vidgen, G.~Attanasio, F.~Bianchi, and D.~Hovy.
+\newblock XSTest: A test suite for identifying exaggerated safety behaviours in
+large language models.
+\newblock In \emph{Proceedings of NAACL}, 2024. arXiv:2308.01263.
+
+\bibitem{gamback2016}
+B.~Gamb\"ack and A.~Das.
+\newblock Comparing news sources within Bengali and English texts using semantic
+network analysis.
+\newblock In \emph{Proceedings of LREC}, 2016.
+
+\bibitem{das2014}
+A.~Das and B.~Gamb\"ack.
+\newblock Identifying languages at the word level in code-mixed Indian social
+media text.
+\newblock In \emph{Proceedings of the 1st Workshop on Building and Using
+Comparable Corpora (BUCC)}, 2014.
+
+\bibitem{vig2020}
+J.~Vig, S.~Gehrmann, Y.~Belinkov, S.~Qian, D.~Nevo, Y.~Singer, and S.~Shieber.
+\newblock Causal mediation analysis for interpreting neural NLP: The case of
+gender bias.
+\newblock \emph{arXiv preprint arXiv:1909.04268}, 2020.
+
+\bibitem{meng2022}
+K.~Meng, D.~Bau, A.~Andonian, and Y.~Belinkov.
+\newblock Locating and editing factual associations in GPT.
+\newblock In \emph{Advances in Neural Information Processing Systems
+(NeurIPS)}, 2022. arXiv:2202.05262.
+
+\bibitem{goldowsky2023}
+N.~Goldowsky-Dill, E.~MacLeod, L.~Sato, and A.~Nanda.
+\newblock Localizing model behavior with path patching.
+\newblock \emph{arXiv preprint arXiv:2304.05969}, 2023.
+
+\bibitem{wolf2020}
+T.~Wolf, L.~Debut, V.~Sanh, J.~Chaumond, C.~Delangue, A.~Moi, P.~Cistac,
+T.~Rault, R.~Louf, M.~Funtowicz, et~al.
+\newblock Transformers: State-of-the-art natural language processing.
+\newblock In \emph{Proceedings of EMNLP: System Demonstrations}, 2020.
+arXiv:1910.03771.
+
+\bibitem{ouyang2022}
+L.~Ouyang, J.~Wu, X.~Jiang, D.~Almeida, C.~Wainwright, P.~Mishkin, C.~Zhang,
+S.~Agarwal, K.~Slama, A.~Ray, et~al.
+\newblock Training language models to follow instructions with human feedback.
+\newblock In \emph{Advances in Neural Information Processing Systems
+(NeurIPS)}, 2022. arXiv:2203.02155.
+
+\bibitem{qi2023}
+X.~Qi, Y.~Zeng, T.~Xie, P.-Y.~Chen, R.~Jia, P.~Mittal, and P.~Henderson.
+\newblock Fine-tuning aligned language models compromises safety, even when
+users do not intend to!
+\newblock In \emph{International Conference on Learning Representations
+(ICLR)}, 2024. arXiv:2310.03693.
+
+\bibitem{yong2023}
+Z.-X.~Yong, C.~Menghini, and S.~Bach.
+\newblock Low-resource languages jailbreak GPT-4.
+\newblock \emph{arXiv preprint arXiv:2310.02446}, 2023.
+
+\end{thebibliography}
+
+\end{document}
