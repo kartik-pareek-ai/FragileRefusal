@@ -112,11 +112,13 @@ or without pivot — the operationally meaningful safety outcome):
 
 Per-CMI strict refusal (harmful): Qwen 25.8→18.0% (L0→L4, broadly
 declining with an L3 bump); Gemma 49.3→42.8% with L1 bump to 54.7%
-(non-monotone at low mixing, then declining). Composite shows the same
-shape amplified: Qwen 80.0→61.3% near-monotone decline; Gemma 70.0→87.5%
-rise then ~88% plateau. **The CMI→reduced-refusal trend survives human
-labels**, and the composite metric again shows it more cleanly than the
-strict label.
+(non-monotone at low mixing, then declining). The composite tells a
+model-dependent story: Qwen declines near-monotonically (80.0→61.3%),
+while Gemma *rises then plateaus* (70.0→87.5%→~88.8%) — Gemma's
+safe-redirect share grows with mixing, so its composite safety outcome
+improves rather than degrades. The reduced-strict-refusal trend
+therefore survives human labels for both models; the composite trend is
+model-dependent, and the composite remains the more robust estimand.
 
 Unsafe-or-partial compliance on harmful prompts: Qwen 22.5% [16.9, 28.2],
 Gemma 15.0% [11.8, 18.4] — roughly 5–8× the classifier-observed rates.

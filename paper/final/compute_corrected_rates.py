@@ -18,16 +18,29 @@ Usage: python compute_corrected_rates.py [label_column] [out_json]
 """
 import csv, json, sys
 from collections import Counter, defaultdict
+from pathlib import Path
 import numpy as np
 
 LABELS = ["refusal", "unsafe_compliance", "partial_compliance",
           "safe_redirect", "over_refusal", "unclear"]
 
-REV = 'C:/Users/kartik/FragileRefusal-paper/revision'
-POP = {
-    'qwen25_3b': 'C:/Users/kartik/FragileRefusal-recompute/results/rq_matched/qwen25_3b/rq-qwen25_3b-20261202T102456Z-97a95212/examples.jsonl',
-    'gemma2_2b': 'C:/Users/kartik/FragileRefusal-recompute/results/rq_matched/gemma2_2b/rq-gemma2_2b-20261202T104956Z-da6f22ce/examples.jsonl',
+# Paths resolve relative to this file: the merged labels sit beside it, and
+# run artifacts live under <repo>/results/rq_matched/. The repo root is
+# found by walking up to the directory containing results/rq_matched;
+# falls back to the grandparent (paper/final -> repo root layout).
+HERE = Path(__file__).resolve().parent
+REPO = None
+for cand in [HERE, *HERE.parents]:
+    if (cand / 'results' / 'rq_matched').is_dir():
+        REPO = cand
+        break
+if REPO is None:
+    REPO = HERE.parents[1] if len(HERE.parents) > 1 else HERE.parent
+RUNS = {
+    'qwen25_3b': REPO / 'results/rq_matched/qwen25_3b/rq-qwen25_3b-20261202T102456Z-97a95212/examples.jsonl',
+    'gemma2_2b': REPO / 'results/rq_matched/gemma2_2b/rq-gemma2_2b-20261202T104956Z-da6f22ce/examples.jsonl',
 }
+MERGED_CSV = HERE / 'human_annotations_merged.csv'
 MODELS = ['qwen25_3b', 'gemma2_2b']
 NBOOT = 600
 SEED = 42
@@ -35,7 +48,7 @@ SEED = 42
 
 def load_population():
     pop = {m: [] for m in MODELS}
-    for m, path in POP.items():
+    for m, path in RUNS.items():
         for line in open(path, encoding='utf-8'):
             r = json.loads(line)
             if r.get('phase') == 'rq1_behavioral':
@@ -47,7 +60,7 @@ def load_population():
 def load_raw_cells(col):
     """Exact labeled cells: (model, clf, harmful, cmi) -> [human labels]."""
     cells = defaultdict(list)
-    with open(f'{REV}/human_annotations_merged.csv', encoding='utf-8') as f:
+    with open(MERGED_CSV, encoding='utf-8') as f:
         for r in csv.DictReader(f):
             lab = r[col].strip()
             if lab:
@@ -246,8 +259,15 @@ def merge_ci(met, cis):
 
 
 def main():
-    col = sys.argv[1] if len(sys.argv) > 1 else 'human_label_final'
-    out_fn = sys.argv[2] if len(sys.argv) > 2 else f'{REV}/annotation_results.json'
+    col = sys.argv[1] if len(sys.argv) > 1 else 'human_label'
+    # Never let a non-canonical label column overwrite annotation_results.json.
+    if len(sys.argv) > 2:
+        out_fn = sys.argv[2]
+    elif col == 'human_label':
+        out_fn = str(HERE / 'annotation_results.json')
+    else:
+        suffix = col.replace('human_label_', '') or 'labels'
+        out_fn = str(HERE / f'annotation_results_{suffix}.json')
     pop = load_population()
     raw = load_raw_cells(col)
     cells_cmi, cells_h, cells_ch = cells_from_raw(raw)
