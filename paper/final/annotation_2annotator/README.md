@@ -13,5 +13,5 @@ human-annotation study.
 | `ADJUDICATION_WORKFLOW.md` | disagreement-resolution procedure |
 
 Annotator 1 (Kartik Pareek) labels are in
-`../human_annotations_merged.csv` (`human_label_original` column).
+`../human_annotations_merged.csv` (`human_label` column — final reviewed labels).
 Run `compute_iaa.py` only after annotator 2 submits both workbooks.

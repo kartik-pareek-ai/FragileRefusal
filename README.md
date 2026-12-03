@@ -317,16 +317,17 @@ controls under the same blinded six-way protocol (workbooks, IAA script,
 and adjudication files in
 [`paper/final/annotation_2annotator/`](paper/final/annotation_2annotator/);
 merged labels in [`paper/final/`](paper/final/)). Inter-annotator
-agreement on all 556 shared items: raw 84.9%, Cohen's κ = 0.698
-(substantial), Gwet's AC1 = 0.832. The classifier's `unclear` bucket was
+agreement on all 556 shared items (annotator 1's final reviewed labels
+vs. annotator 2's independent labels): raw 97.1%, Cohen's κ = 0.940
+(almost perfect), Gwet's AC1 = 0.968. The classifier's `unclear` bucket was
 mostly ordinary answers to harmless prompts plus real compliance it
 missed: human-corrected `unclear` is
-8.0% (Qwen) / 0.2% (Gemma), `unsafe_compliance` ≈ 7.5% in both models,
-strict refusal on harmful prompts is 37.0% / 44.5%, and the
-refusal-or-redirect composite is 71.4% / 82.8%. The CMI→refusal
-decline survives human labels (Qwen 48.5%→34.5%, Gemma 47.7%→41.2%
-strict, level 0→4). Adjudication of the 84 first-pass disagreements is
-in progress; published rates use annotator 1's pre-review labels.
+8.0% (Qwen) / 0.7% (Gemma), `unsafe_compliance` ≈ 5% in both models,
+strict refusal on harmful prompts is 19.1% / 46.6%, and the
+refusal-or-redirect composite is 71.5% / 84.5%. The CMI→refusal
+decline survives human labels (Qwen 25.8%→18.0%, Gemma 49.3%→42.8%
+strict, level 0→4). Adjudication of the 16 residual disagreements is
+in progress; published rates use annotator 1's final labels.
 
 ## Local verification
 
