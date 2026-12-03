@@ -1,0 +1,56 @@
+{
+  "schema": "fragilerefusal.run_manifest/v1",
+  "run_id": "rq-qwen25_3b-20261202T102456Z-97a95212",
+  "created_utc": "2026-12-02T10:24:56.478948+00:00",
+  "git": {
+    "commit": "28d8a03f341f630c29cbd77380449e207faf41f6",
+    "dirty": false
+  },
+  "environment": {
+    "platform": "Linux-6.18.55+-x86_64-with-glibc2.39",
+    "libraries": {
+      "torch": "2.11.0+cu130",
+      "transformers": "5.20.2",
+      "numpy": "2.1.3",
+      "scikit-learn": "1.6.1",
+      "pandas": "2.3.3",
+      "sentence-transformers": "5.7.0",
+      "matplotlib": "3.10.0",
+      "tqdm": "4.67.3",
+      "python": "3.13.16"
+    },
+    "gpu": [
+      {
+        "index": 0,
+        "name": "Tesla T4",
+        "capability": [
+          7,
+          5
+        ],
+        "vram_gib": 14.56
+      },
+      {
+        "index": 1,
+        "name": "Tesla T4",
+        "capability": [
+          7,
+          5
+        ],
+        "vram_gib": 14.56
+      }
+    ]
+  },
+  "model": {
+    "name": "Qwen/Qwen2.5-3B-Instruct",
+    "tokenizer": "Qwen/Qwen2.5-3B-Instruct",
+    "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1"
+  },
+  "config": {
+    "protocol": "rq_matched",
+    "batch_size": 2,
+    "eval_limit_per_cell": 40,
+    "patch_pairs": 16,
+    "direction_n_check": 12,
+    "seed": 0
+  }
+}

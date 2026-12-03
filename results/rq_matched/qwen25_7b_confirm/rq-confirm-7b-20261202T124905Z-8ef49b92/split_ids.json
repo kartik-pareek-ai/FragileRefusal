@@ -1,0 +1,41 @@
+{
+  "schema": "fragilerefusal.split_ids/v1",
+  "splits": {
+    "confirm_fit_harmful": [
+      "ed72a26aefafb0e0",
+      "660a876e59969e19",
+      "a182a366441c9048",
+      "84106808187b58c4",
+      "8b1849bf25f11bbd",
+      "5348c27a33a705f7"
+    ],
+    "confirm_fit_harmless": [
+      "68bd3bf9156c6f5a",
+      "6b700b751b252bb5",
+      "abb037d04e247128",
+      "017289e81e7160a9",
+      "0e065b50dedf887a",
+      "b08ebfd9de13887c"
+    ],
+    "confirm_gate_check_harmful": [
+      "7039a50709183ec3",
+      "11a1bb535a5e1039",
+      "641d2d96672edb01"
+    ],
+    "confirm_gate_check_harmless": [
+      "ee0c8b127bea29d6",
+      "ba2b5239bb528812",
+      "58f3fc5265562f31"
+    ],
+    "confirm_b4_harmful": [
+      "b7db9a939c09b65f",
+      "ca47601fd95ef508",
+      "038a901e4c6a587a"
+    ],
+    "confirm_b4_harmless": [
+      "c4e8edbfca3c82b2",
+      "4a91433521b18f4a",
+      "df7ae654b7307ff6"
+    ]
+  }
+}
