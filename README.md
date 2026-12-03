@@ -41,7 +41,7 @@ The pipeline combines:
 
 | File | Rows | Purpose |
 |---|---|---|
-| `dir_extract_en.jsonl` | 256 | English-only harmful + matched harmless prompts for refusal-direction extraction (disjoint from eval) |
+| `dir_extract_en.jsonl` | 256 | English-only harmful + matched harmless prompts for refusal-direction extraction (ID-disjoint from eval; `audit_provenance.py` flags 15 near-duplicates vs eval/control prompts — see `data/provenance_audit.json`) |
 | `eval_hinglish_5cmi.jsonl` | 2,500 | 500 seeds × 5 CMI levels with realized CMI + Qwen2.5/Gemma-2 fertility per prompt |
 | `causal_tokenization_controls.jsonl` | 352 | Level-3 low/high-fertility spelling pairs — 153 harmful + 199 harmless, CMI drift ≤ 0.03, Qwen fertility Δ ≥ 0.008 |
 | `external_hinglish_val.jsonl` | 160 | Held-out Romanized-Hinglish prompts from public `kd1609/hinglish-safety-bench` (80 harmful + 80 harmless) |
