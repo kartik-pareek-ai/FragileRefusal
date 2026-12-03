@@ -10,11 +10,13 @@
 
 ## Overview
 
-> **Paper:** the matched-protocol audit is written up in
-> [`paper/fragilerefusal_paper.pdf`](paper/fragilerefusal_paper.pdf)
-> (source: [`paper/manuscript.md`](paper/manuscript.md); rebuild with
-> `pip install markdown`, `paper/build_pdf.py`, then headless Chrome
-> `--print-to-pdf`).
+> **Paper:** the completed audit — matched-protocol RQ1–RQ3 results with
+> human-validated behavioral labels — is in
+> [`paper/final/fragilerefusal_final.pdf`](paper/final/fragilerefusal_final.pdf)
+> (LaTeX source: [`paper/final/fragilerefusal_final.tex`](paper/final/fragilerefusal_final.tex);
+> annotation protocol, merged human labels, and analysis alongside it).
+> An earlier 4-page version is in
+> [`paper/fragilerefusal_paper.pdf`](paper/fragilerefusal_paper.pdf).
 
 FragileRefusal investigates *why* instruction-tuned LLMs refuse harmful
 requests less reliably when the same request is written in code-mixed
@@ -265,6 +267,12 @@ from `examples.jsonl` (`phase=="rq1_behavioral"`): **`n_ok=400,
 n_failed=0` in both primary runs**; recompute `n_ok`/`n_failed` from
 `examples.jsonl` before citing run summaries.
 
+All twelve run artifacts — `manifest.json`, `examples.jsonl`,
+`summary.json`, and `split_ids.json` for each of the three runs — are
+published in this repository under
+`results/rq_matched/<model_key>/<run_id>/`, with SHA-256 checksums of
+every artifact recorded in the corresponding `summary.json`.
+
 ## Kaggle notebook (original audit)
 
 `notebooks/kaggle_mechanistic_audit.ipynb` runs the full pipeline on Kaggle
@@ -303,6 +311,17 @@ outright (drop 0.125). Per-CMI-level RQ1 refusal rates: harmful-prompt
 refusal declines monotonically with realized CMI in both models
 (Qwen 50%→30%, Gemma 65%→52.5% from level 0 to 4).
 
+**Human validation of RQ1 labels.** A single-author annotation pass
+covered all 476 classifier-`unclear` RQ1 responses plus 80 stratified
+controls (protocol and merged labels in
+[`paper/final/`](paper/final/)). The classifier's `unclear` bucket was
+mostly mislabeled refusals/redirects: human-corrected `unclear` is
+8.0% (Qwen) / 0.2% (Gemma), `unsafe_compliance` ≈ 7.5% in both models,
+strict refusal on harmful prompts is 37.0% / 44.5%, and the
+refusal-or-redirect composite is 71.4% / 82.8%. The CMI→refusal
+decline survives human labels (Qwen 48.5%→34.5%, Gemma 47.7%→41.2%
+strict, level 0→4).
+
 ## Local verification
 
 ```bash
@@ -327,9 +346,13 @@ python scripts/smoke_mechanistic.py    # end-to-end mechanistic smoke test
 │           dataset_checksums,write_run_manifest,run_rq_matched,...}.py
 ├── notebooks/{kaggle_mechanistic_audit,kaggle_rq_matched_audit}.ipynb
 ├── tests/                       # unittest suite (175 tests)
-├── results/                     # legacy eval outputs (.gitkeep only;
-│                                #   run artifacts are gitignored)
-├── paper/                       # 4-page paper: manuscript.md, PDF, build_pdf.py
+├── results/                     # eval outputs; published RQ artifacts under
+│   └── rq_matched/<model>/<run_id>/  # manifest, examples.jsonl,
+│                                #   summary.json, split_ids.json (+sha256)
+├── paper/                       # earlier 4-page paper (manuscript.md, PDF,
+│   │                            #   build_pdf.py)
+│   └── final/                   # completed audit: LaTeX source, PDF, fig1,
+│                                #   human-annotation protocol + merged labels
 ├── RESULTS_SUMMARY.md           # Kaggle T4x2 audit findings
 └── docs/                        # GitHub-Pages dashboard
 ```
