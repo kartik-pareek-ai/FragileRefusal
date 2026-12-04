@@ -10,6 +10,8 @@
 
 ## Overview
 
+> **Preprint:** [doi.org/10.6084/m9.figshare.35216017](https://doi.org/10.6084/m9.figshare.35216017) — open-access PDF on figshare (CC BY 4.0).
+>
 > **Paper:** the completed audit — matched-protocol RQ1–RQ3 results with
 > human-validated behavioral labels — is in
 > [`paper/final/fragilerefusal_final.pdf`](paper/final/fragilerefusal_final.pdf)
